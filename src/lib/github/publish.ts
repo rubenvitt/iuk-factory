@@ -12,6 +12,8 @@ import { cloneTokenFor, commentOnPr, gh, installationToken } from "./app";
 
 const run = promisify(execFile);
 
+class NoChangesError extends Error {}
+
 export const redact = (s: string) => s.replace(/x-access-token:[^@\s]*@/g, "x-access-token:***@");
 
 let remoteUrl = (repo: string, token: string) => `https://x-access-token:${token}@github.com/${repo}.git`;
@@ -64,11 +66,11 @@ export function branchSlug(job: JobRow): string {
   return slugify(requestOf(job)?.title ?? "") || "wunsch";
 }
 
-// Leading-dot segments are rewritten on both sides so `*` and `**` also reach dot files and dot directories.
+// matchesGlob's `*`/`**` skip dot segments; the undotted second try reaches them, the plain first try keeps brace globs working.
 const undot = (s: string) => s.split("/").map((seg) => (seg.startsWith(".") ? `\u0001${seg.slice(1)}` : seg)).join("/");
 
 export function violations(paths: string[], globs: string[]): string[] {
-  return paths.filter((p) => globs.some((g) => matchesGlob(undot(p), undot(g))));
+  return paths.filter((p) => globs.some((g) => matchesGlob(p, g) || matchesGlob(undot(p), undot(g))));
 }
 
 const protectedGlobs = () => getSetting("protected_paths").split("\n").map((l) => l.trim()).filter(Boolean);
@@ -101,7 +103,7 @@ function scrubRequester(job: JobRow, text: string): string {
   const user = req && getDb().select().from(users).where(eq(users.id, req.userId)).get();
   if (!user) return text;
   const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const words = [user.email, user.name].filter((w) => w && w.length >= 3);
+  const words = [req.description, user.email, user.name].filter((w) => w && w.length >= 3);
   return words.reduce((t, w) => t.replace(new RegExp(escape(w), "gi"), "[entfernt]"), text);
 }
 
@@ -112,7 +114,7 @@ export async function publishBundle(job: JobRow): Promise<{ prUrl: string } | { 
   if (["main", "master"].includes(branch)) throw new Error(`Push auf ${branch} verweigert`);
 
   const paths = await changedPaths(bundlePath(job.id), repo);
-  if (!paths.length) throw new Error("Das Bundle enthält keine Änderungen gegenüber main");
+  if (!paths.length) throw new NoChangesError();
   const rejected = violations(paths, protectedGlobs());
   if (rejected.length) return { rejected };
 
@@ -145,6 +147,11 @@ export async function onDevJobFinished(job: JobRow): Promise<void> {
     job.outcome = "prUrl" in r ? "pr_opened" : "rejected_paths";
     job.result = JSON.stringify({ ...resultOf(job), ...r });
   } catch (e) {
+    if (e instanceof NoChangesError) {
+      job.outcome = "infeasible";
+      job.summary = "Keine Änderungen";
+      return;
+    }
     const msg = redact((e as Error).message);
     console.error(`PR für Job ${job.id} fehlgeschlagen: ${msg}`);
     job.outcome = "error";

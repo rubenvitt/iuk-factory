@@ -96,11 +96,12 @@ const remoteBranches = () => git(remote, "for-each-ref", "--format=%(refname)", 
 
 describe("violations", () => {
   it("matches protected globs, also inside dot directories", () => {
-    const globs = [".github/**", "**/.env*", "**/*retention*", "compose.yaml"];
-    expect(violations(["src/a.ts", ".github/workflows/ci.yml", ".devcontainer/.env", ".x/a_retention.ts", "sub/compose.yaml"], globs)).toEqual([
+    const globs = [".github/**", "**/.env*", "**/*retention*", "compose.yaml", "{.npmrc,.yarnrc}"];
+    expect(violations(["src/a.ts", ".github/workflows/ci.yml", ".devcontainer/.env", ".x/a_retention.ts", "sub/compose.yaml", ".npmrc"], globs)).toEqual([
       ".github/workflows/ci.yml",
       ".devcontainer/.env",
       ".x/a_retention.ts",
+      ".npmrc",
     ]);
   });
 });
@@ -137,7 +138,7 @@ describe("publishBundle", () => {
   });
 
   it("publish pushes branch and opens PR", async () => {
-    const job = runningFeatureJob({ prTitle: "Filter für Erika Mustermann", prBody: "Fragen an erika@example.org" });
+    const job = runningFeatureJob({ prTitle: "Filter für Erika Mustermann", prBody: "Fragen an erika@example.org. Wunsch: geheimer Wunschtext" });
     makeBundle(job.id, (d) => writeFileSync(join(d, "feature.ts"), "export {};\n"));
     expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7" });
 
@@ -177,6 +178,16 @@ describe("finish hooks", () => {
     expect(getJob(job.id)).toMatchObject({ outcome: "rejected_paths" });
     expect(JSON.parse(getJob(job.id)!.result!).rejected).toEqual([".env"]);
     expect(getDb().select().from(requests).where(eq(requests.id, "r1")).get()).toMatchObject({ status: "failed", refunded: 1 });
+  });
+
+  it("bundle without changes becomes infeasible", async () => {
+    const job = runningFeatureJob({ prTitle: "T", prBody: "B" });
+    const file = join(process.env.FACTORY_DATA_DIR!, "bundles", `${job.id}.bundle`);
+    mkdirSync(dirname(file), { recursive: true });
+    git(work, "bundle", "create", "-q", file, "HEAD");
+    await finish(job.id, { status: "done" });
+    expect(getJob(job.id)).toMatchObject({ outcome: "infeasible", summary: "Keine Änderungen" });
+    expect(remoteBranches()).toBe("");
   });
 
   it("outcome pr without bundle becomes infeasible", async () => {
