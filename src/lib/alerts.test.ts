@@ -256,14 +256,14 @@ describe("routes", () => {
     expect(all(incidents)[0].title).toBe("Beszel");
   });
 
-  it("both ingest routes answer 503 while the ops worker is dead, so ntfy-send pushes directly", async () => {
+  it("while the ops worker is dead: ingest answers 503 (ntfy-send pushes directly), the ntfy route still stores (no sender fallback)", async () => {
     resetPollsForTests(Date.now() - 11 * 60_000);
     const ingest = await ingestRoute(req("/api/alerts/ingest", { body: "x", headers: { authorization: "Bearer secret", "x-source": "cron" } }));
     const ntfy = await ntfyRoute(req("/api/alerts/ntfy/secret", { body: "RAM hoch" }), { params: Promise.resolve({ token: "secret" }) });
     resetPollsForTests(Date.now());
-    expect([ingest.status, ntfy.status]).toEqual([503, 503]);
+    expect([ingest.status, ntfy.status]).toEqual([503, 202]);
     expect(await ingest.text()).toContain("Ops-Worker");
-    expect(all(incidents)).toHaveLength(0);
+    expect(all(incidents)).toHaveLength(1);
   });
 
   it("ingest returns 503 without ntfy_url, 401 without token", async () => {
