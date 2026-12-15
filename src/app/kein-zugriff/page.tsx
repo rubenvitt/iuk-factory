@@ -10,6 +10,7 @@ export default function NoAccess() {
         title="Kein Zugriff"
         text="Dein Konto ist für die IUK Factory nicht freigeschaltet."
         boxed={false}
+        size={88}
         action={
           <form
             action={async () => {

@@ -56,7 +56,7 @@ function Step({ done, title, children }: { done: boolean; title: string; childre
   return (
     <div style={{ padding: "12px 0", borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
       <div style={{ marginBottom: 8 }}>
-        <Tag color={done ? "success" : "default"}>{done ? "erledigt" : "offen"}</Tag>
+        <Tag color={done ? "success" : "default"} style={{ marginInlineEnd: 8 }}>{done ? "erledigt" : "offen"}</Tag>
         <strong>{title}</strong>
       </div>
       {children}

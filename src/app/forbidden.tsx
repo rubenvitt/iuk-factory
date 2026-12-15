@@ -10,6 +10,7 @@ export default function Forbidden() {
         text="Diese Seite ist nur für Admins."
         action={<Button href="/wuensche">Zu meinen Wünschen</Button>}
         boxed={false}
+        size={88}
       />
     </div>
   );

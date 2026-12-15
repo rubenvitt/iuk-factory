@@ -38,6 +38,9 @@ const LIGHT = {
   colorBorder: "#E4E7EC",
 };
 
+// Form fields get a slightly stronger edge than the 1px dividers, else inputs vanish on the surface.
+const FIELD_BORDER = { light: "#CDD2DA", dark: "#3A4250" };
+
 const DARK = {
   colorPrimary: "#7C74FF",
   colorBgLayout: "#0E1117",
@@ -53,6 +56,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const dark = useMedia("(prefers-color-scheme: dark)");
   const reducedMotion = useMedia("(prefers-reduced-motion: reduce)");
   const mode = dark ? DARK : LIGHT;
+  const field = dark ? FIELD_BORDER.dark : FIELD_BORDER.light;
   return (
     <ConfigProvider
       locale={deDE}
@@ -71,6 +75,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         components: {
           Menu: { itemBg: "transparent", itemHeight: 36, itemMarginInline: 8, groupTitleFontSize: 12 },
           Table: { headerBg: "transparent" },
+          Input: { colorBorder: field },
+          InputNumber: { colorBorder: field },
+          Select: { colorBorder: field },
         },
       }}
     >
