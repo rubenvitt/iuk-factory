@@ -10,18 +10,28 @@ export function WunschFormular({ modules, disabled }: { modules: string[]; disab
   const [form] = Form.useForm<Values>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
 
   async function onFinish(values: Values) {
     setBusy(true);
     setError(undefined);
-    const res = await submitWish(values);
-    setBusy(false);
-    if (res.ok) form.resetFields();
-    else setError(res.error);
+    setDone(false);
+    try {
+      const res = await submitWish(values);
+      if (res.ok) {
+        form.resetFields();
+        setDone(true);
+      } else setError(res.error);
+    } catch {
+      setError("Das Einreichen ist fehlgeschlagen. Bitte versuche es erneut.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <Form form={form} layout="vertical" onFinish={onFinish} disabled={disabled}>
+      {done && <Alert type="success" message="Wunsch eingereicht." style={{ marginBottom: 16 }} />}
       {error && <Alert type="error" message={error} style={{ marginBottom: 16 }} />}
       <Form.Item name="title" label="Titel" rules={[{ required: true, min: 5, max: 120 }]}>
         <Input />

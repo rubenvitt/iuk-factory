@@ -76,6 +76,13 @@ describe("submitRequest", () => {
   });
 });
 
+it("claiming a feature job sets the request to building", async () => {
+  const r = await submitRequest("u1", input, NOW);
+  expect(r.status).toBe("queued");
+  claimNext("dev");
+  expect(getDb().select().from(requests).where(eq(requests.id, r.id)).get()!.status).toBe("building");
+});
+
 describe("feature finish hook", () => {
   async function run(finishInput: Parameters<typeof finish>[1]) {
     const r = await submitRequest("u1", input, NOW);
@@ -97,6 +104,6 @@ describe("feature finish hook", () => {
   });
   it("paused job leaves request untouched", async () => {
     const r = await run({ status: "paused", resumeAt: Date.now() + 1000 });
-    expect(r).toMatchObject({ status: "queued", refunded: 0 });
+    expect(r).toMatchObject({ status: "building", refunded: 0 });
   });
 });

@@ -1,5 +1,4 @@
 import { desc, eq } from "drizzle-orm";
-import { Typography } from "antd";
 import { requireUser } from "@/auth";
 import { getDb } from "@/lib/db";
 import { requests } from "@/lib/db/schema";
@@ -24,14 +23,14 @@ export default async function WuenschePage() {
   }
   return (
     <>
-      <Typography.Title level={3}>Wünsche</Typography.Title>
-      <Typography.Paragraph>
+      <h2>Wünsche</h2>
+      <p>
         Noch {q.left} von {q.limit} Wünschen diese Woche.
         {globalOut && " Das Wochenkontingent aller Wünsche ist aufgebraucht."}
-      </Typography.Paragraph>
-      {moduleError && <Typography.Text type="danger">{moduleError}</Typography.Text>}
+      </p>
+      {moduleError && <p style={{ color: "#cf1322" }}>{moduleError}</p>}
       <WunschFormular modules={modules} disabled={q.left <= 0 || globalOut || modules.length === 0} />
-      <Typography.Title level={4} style={{ marginTop: 32 }}>Meine Wünsche</Typography.Title>
+      <h3 style={{ marginTop: 32 }}>Meine Wünsche</h3>
       <WunschListe rows={rows.map(({ id, title, module, status, prUrl, reason }) => ({ id, title, module, status, prUrl, reason }))} />
     </>
   );

@@ -1,7 +1,7 @@
 import { and, asc, eq, lt, lte, or } from "drizzle-orm";
 import { ensureHooksRegistered } from "./hooks";
 import { getDb, newId } from "./db";
-import { jobs } from "./db/schema";
+import { jobs, requests } from "./db/schema";
 
 export type JobRow = typeof jobs.$inferSelect;
 export type Role = "ops" | "dev";
@@ -70,6 +70,8 @@ export function claimNext(role: Role, now = Date.now()): JobRow | null {
       .orderBy(asc(jobs.createdAt), asc(jobs.id))
       .get();
     if (!next) return null;
+    if (next.requestId)
+      tx.update(requests).set({ status: "building" }).where(and(eq(requests.id, next.requestId), eq(requests.status, "queued"))).run();
     return tx
       .update(jobs)
       .set({ status: "running", startedAt: next.startedAt ?? now, heartbeatAt: now, resumeAt: null })

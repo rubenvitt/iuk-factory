@@ -15,6 +15,8 @@ export async function submitRequest(
   input: { title: string; description: string; module: string },
   now = new Date(),
 ): Promise<RequestRow> {
+  const user = getDb().select().from(users).where(eq(users.id, userId)).get();
+  if (!user || user.blocked) throw new Error("Dein Zugang ist gesperrt.");
   const title = input.title.trim();
   const description = input.description.trim();
   if (title.length < 5 || title.length > 120) throw new Error("Der Titel muss 5 bis 120 Zeichen lang sein.");
@@ -22,19 +24,19 @@ export async function submitRequest(
     throw new Error("Die Beschreibung muss 20 bis 4000 Zeichen lang sein.");
   if (!(await listModules()).includes(input.module)) throw new Error("Unbekanntes Modul.");
 
-  const user = getDb().select().from(users).where(eq(users.id, userId)).get();
-  if (!user || user.blocked) throw new Error("Dein Zugang ist gesperrt.");
   if (quotaFor(userId, now).left <= 0) throw new QuotaError("Dein Kontingent für diese Woche ist aufgebraucht.");
   if (globalLeft(now) <= 0) throw new QuotaError("Das Wochenkontingent aller Wünsche ist aufgebraucht.");
 
   // No await between the quota check and the insert, so concurrent submits cannot overshoot.
-  const row = getDb()
-    .insert(requests)
-    .values({ id: newId(), userId, title, description, module: input.module, createdAt: now.getTime(), weekKey: weekKey(now) })
-    .returning()
-    .get();
-  enqueue("feature", { requestId: row.id }, { requestId: row.id });
-  return row;
+  return getDb().transaction((tx) => {
+    const row = tx
+      .insert(requests)
+      .values({ id: newId(), userId, title, description, module: input.module, createdAt: now.getTime(), weekKey: weekKey(now) })
+      .returning()
+      .get();
+    enqueue("feature", { requestId: row.id }, { requestId: row.id });
+    return row;
+  });
 }
 
 export function refund(requestId: string, reason: string): void {
