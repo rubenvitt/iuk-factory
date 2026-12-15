@@ -55,6 +55,12 @@ describe("settings actions", () => {
     expect(isSet("github_install_state").set).toBe(false);
   });
 
+  it("reports invalid text settings without writing", async () => {
+    const bad = await saveSettings({ quota_default: "4", protected_paths: "compose.yaml" });
+    expect(bad).toEqual({ ok: false, error: expect.stringMatching(/Geschützte Pfade|Ein Glob.*\.github/) });
+    expect(isSet("quota_default").set).toBe(false);
+  });
+
   it("refuses non-admins", async () => {
     requireAdmin.mockRejectedValue(new Error("NEXT_HTTP_ERROR_FALLBACK;403"));
     await expect(saveSettings({ quota_default: "3" })).rejects.toThrow();

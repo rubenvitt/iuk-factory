@@ -1,17 +1,9 @@
 "use client";
 
 import { Table, Tag } from "antd";
+import { REQUEST_STATUS } from "@/lib/labels";
 
 export type WishRow = { id: string; title: string; module: string | null; status: string; prUrl: string | null; reason: string | null };
-
-export const REQUEST_STATUS: Record<string, { label: string; color: string }> = {
-  queued: { label: "Eingereicht", color: "default" },
-  building: { label: "In Arbeit", color: "processing" },
-  pr_open: { label: "PR offen", color: "success" },
-  unclear: { label: "Rückfrage nötig", color: "warning" },
-  failed: { label: "Fehlgeschlagen", color: "error" },
-  cancelled: { label: "Abgebrochen", color: "default" },
-};
 
 export function WunschListe({ rows }: { rows: WishRow[] }) {
   return (

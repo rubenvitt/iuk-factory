@@ -46,7 +46,19 @@ describe("settings", () => {
     expect(isSet("quota_default").set).toBe(false);
     setSetting("quota_default", " 3 ");
     expect(getSetting("quota_default")).toBe(3);
-    setSetting("suite_repo", ""); // text keys are not checked
+  });
+
+  it("validiert Text-Einstellungen", () => {
+    expect(() => setSetting("protected_paths", " \n ")).toThrow(/nicht leer/);
+    expect(() => setSetting("protected_paths", "compose.yaml")).toThrow(/\.github\/\*\*/);
+    setSetting("protected_paths", "compose.yaml\n.github/**");
+    expect(() => setSetting("suite_repo", "")).toThrow(/owner\/name/);
+    expect(() => setSetting("server_repo", "a b/c")).toThrow(/owner\/name/);
+    setSetting("suite_repo", "o/a.b-c_d");
+    expect(() => setSetting("prompt_ops", "  ")).toThrow(/nicht leer/);
+    expect(() => setSetting("prompt_feature", "")).toThrow(/nicht leer/);
+    expect(() => setSetting("ntfy_url", "ntfy.example")).toThrow(/http/);
+    expect(() => setSetting("ntfy_url", "https://a b")).toThrow(/http/);
   });
 
   it("fällt auf FACTORY_<KEY> zurück; DB gewinnt", () => {

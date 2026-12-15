@@ -83,15 +83,27 @@ export function getSetting<K extends SettingKey>(k: K): SettingValue<K> {
   return raw as SettingValue<K>;
 }
 
-/** Value as stored; numeric keys must be integers within their bounds (user-facing error otherwise). */
+/** Value as stored; numeric keys must be integers within their bounds, text keys their format (user-facing errors). */
 export function checkSetting(k: SettingKey, v: string | number): string {
   const def = SETTINGS[k] as { default: unknown; min?: number; max?: number };
-  if (typeof def.default !== "number") return String(v);
+  if (typeof def.default !== "number") return checkText(k, String(v));
   const s = String(v).trim();
   const n = Number(s);
   if (!/^-?\d+$/.test(s) || n < def.min! || n > def.max!)
     throw new Error(`Der Wert muss eine ganze Zahl von ${def.min} bis ${def.max} sein.`);
   return String(n);
+}
+
+function checkText(k: SettingKey, v: string): string {
+  if (k === "protected_paths") {
+    if (!v.trim()) throw new Error("Geschützte Pfade dürfen nicht leer sein.");
+    if (!v.split("\n").some((l) => l.trim() === ".github/**")) throw new Error("`.github/**` muss geschützt bleiben.");
+  } else if (k === "suite_repo" || k === "server_repo") {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(v)) throw new Error("Erwartet wird ein Repository im Format owner/name.");
+  } else if (k.startsWith("prompt_")) {
+    if (!v.trim()) throw new Error("Der Prompt darf nicht leer sein.");
+  } else if (k === "ntfy_url" && !/^https?:\/\/\S+$/.test(v)) throw new Error("Erwartet wird eine Adresse mit http:// oder https://.");
+  return v;
 }
 
 export function setSetting(k: SettingKey, v: string | number): void {

@@ -1,6 +1,7 @@
 // Pure (no node imports): the transcript viewer runs it in the browser over all lines loaded so far.
 
-export type ViewItem = { kind: "text" | "tool_use" | "tool_result" | "result" | "system"; title: string; body: string; at?: string };
+/** key = line index : block index, stable while lines are appended. */
+export type ViewItem = { key: string; kind: "text" | "tool_use" | "tool_result" | "result" | "system"; title: string; body: string; at?: string };
 
 type Obj = Record<string, unknown>;
 type Block = Obj & { type?: string };
@@ -25,11 +26,13 @@ function contentOf(line: Obj): Block[] | null {
 export function toViewItems(lines: object[]): ViewItem[] {
   const groups: ViewItem[][] = [];
   const toolCalls = new Map<string, ViewItem[]>();
-  for (const raw of lines) {
+  for (const [li, raw] of lines.entries()) {
     const line = raw as Obj;
     const at = typeof line.timestamp === "string" ? line.timestamp : undefined;
-    const add = (item: Omit<ViewItem, "at">) => {
-      const group = [at ? { ...item, at } : item];
+    let bi = 0;
+    const add = (item: Omit<ViewItem, "at" | "key">) => {
+      const full = { ...item, key: `${li}:${bi++}` };
+      const group = [at ? { ...full, at } : full];
       groups.push(group);
       return group;
     };
@@ -52,8 +55,8 @@ export function toViewItems(lines: object[]): ViewItem[] {
       else if (b.type === "tool_use") toolCalls.set(String(b.id), add({ kind: "tool_use", title: String(b.name ?? "Werkzeug"), body: json(b.input) }));
       else if (b.type === "tool_result") {
         const call = toolCalls.get(String(b.tool_use_id));
-        const item: ViewItem = { kind: "tool_result", title: `${b.is_error ? "Fehler" : "Ergebnis"}: ${call?.[0].title ?? "Werkzeug"}`, body: resultText(b.content) };
-        if (call) call.push(at ? { ...item, at } : item);
+        const item: Omit<ViewItem, "key"> = { kind: "tool_result", title: `${b.is_error ? "Fehler" : "Ergebnis"}: ${call?.[0].title ?? "Werkzeug"}`, body: resultText(b.content) };
+        if (call) call.push({ ...item, key: `${li}:${bi++}`, ...(at && { at }) });
         else add(item);
       } else add({ kind: "system", title: `Block: ${String(b.type ?? "unbekannt")}`, body: json(b) });
     }

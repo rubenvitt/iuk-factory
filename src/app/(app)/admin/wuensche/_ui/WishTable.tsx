@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Popconfirm, Table, Tag } from "antd";
-import { REQUEST_STATUS } from "@/app/(app)/wuensche/_ui/WunschListe";
+import { REQUEST_STATUS } from "@/lib/labels";
 import { fmt } from "../../_ui/labels";
 import { cancelWish } from "../actions";
 

@@ -53,6 +53,6 @@ describe("toViewItems", () => {
 
   it("keeps a tool_result without its tool_use", () => {
     const items = toViewItems([{ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "zz", content: "x" }] } }]);
-    expect(items).toEqual([{ kind: "tool_result", title: "Ergebnis: Werkzeug", body: "x" }]);
+    expect(items).toEqual([{ key: "0:0", kind: "tool_result", title: "Ergebnis: Werkzeug", body: "x" }]);
   });
 });
