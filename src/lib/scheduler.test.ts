@@ -55,4 +55,37 @@ describe("scheduler", () => {
     await tick(now + 60_000);
     expect(ntfy).toHaveBeenCalledTimes(1);
   });
+
+  it("persists reviewed prs per repo when a later repo fails", async () => {
+    setSetting("suite_repo", "o/a");
+    setSetting("server_repo", "o/b");
+    gh.mockImplementation(async (path: string) => {
+      if (path.includes("o/a")) return [pr("s1")];
+      throw new Error("boom");
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await tick(1_000_000);
+    await tick(1_000_000 + 16 * 60_000);
+    expect(kinds("update_review")).toHaveLength(1);
+  });
+
+  it("a tick while another is pending is a no-op", async () => {
+    let release!: (v: unknown[]) => void;
+    gh.mockReturnValue(new Promise((r) => (release = r)));
+    const first = tick(1_000_000);
+    await new Promise((r) => setTimeout(r, 20)); // let the first tick reach the pending gh call
+    await tick(1_000_000 + 16 * 60_000);
+    expect(gh).toHaveBeenCalledTimes(1);
+    release([]);
+    await first;
+  });
+
+  it("token warning turns into one expired notice after a year", async () => {
+    const now = Date.UTC(2026, 11, 15);
+    setSetting("claude_token_set_at", String(now - 370 * 86_400_000));
+    await tick(now);
+    await tick(now + 40 * 86_400_000);
+    expect(ntfy).toHaveBeenCalledTimes(1);
+    expect(ntfy.mock.calls[0][0].body).toBe("Claude-Token ist abgelaufen");
+  });
 });
