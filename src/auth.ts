@@ -1,5 +1,5 @@
 import NextAuth from "next-auth";
-import { redirect } from "next/navigation";
+import { forbidden, redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -14,7 +14,7 @@ function parseGroups(profile: Record<string, unknown>): string[] {
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
-  session: { strategy: "jwt" },
+  session: { strategy: "jwt", maxAge: 8 * 60 * 60 },
   providers: [
     {
       id: "pocket-id",
@@ -69,10 +69,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 export async function requireUser(): Promise<{ user: UserRow; role: Role }> {
   const session = await auth();
   const sub = session?.user?.id;
-  if (!sub) redirect("/api/auth/signin");
+  if (!sub) redirect("/anmelden");
   const user = getDb().select().from(users).where(eq(users.id, sub)).get();
   // Row missing (e.g. data dir reset): sign in again to recreate it.
-  if (!user) redirect("/api/auth/signin");
+  if (!user) redirect("/anmelden");
   const role = roleFor(JSON.parse(user.groups) as string[]);
   if (!role || user.blocked) redirect("/kein-zugriff");
   return { user, role };
@@ -80,6 +80,6 @@ export async function requireUser(): Promise<{ user: UserRow; role: Role }> {
 
 export async function requireAdmin(): Promise<{ user: UserRow; role: "admin" }> {
   const { user, role } = await requireUser();
-  if (role !== "admin") redirect("/kein-zugriff");
+  if (role !== "admin") forbidden();
   return { user, role };
 }
