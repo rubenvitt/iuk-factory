@@ -23,7 +23,8 @@ const KILL_GRACE_MS = 10_000;
 const HARD_RESOLVE_MS = 5_000;
 // The child never sees the worker's own environment (the ops container holds every factory secret).
 const PARENT_ENV = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR"];
-const EXTRA_ENV = /^(FACTORY_(API_URL|WORKER_TOKEN|JOB_ID)|GIT_[A-Z_]+)$/;
+// the job token opens only this job's report route; the role token stays with the worker
+const EXTRA_ENV = /^(FACTORY_(API_URL|JOB_TOKEN|JOB_ID)|GIT_[A-Z_]+)$/;
 
 export function childEnv(oauthToken: string, extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};

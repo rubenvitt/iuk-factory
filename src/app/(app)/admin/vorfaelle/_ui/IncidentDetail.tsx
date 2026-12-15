@@ -4,7 +4,7 @@ import { Descriptions, Table, Tag } from "antd";
 import { fmt, INCIDENT_STATUS } from "../../_ui/labels";
 
 type Props = {
-  incident: { id: string; status: string; source: string; fingerprint: string; createdAt: number; updatedAt: number; lastJobAt: number | null };
+  incident: { id: string; status: string; source: string; fingerprint: string; createdAt: number; updatedAt: number; lastJobAt: number | null; note: string | null };
   alerts: { id: string; source: string; title: string; body: string; receivedAt: number }[];
 };
 
@@ -22,6 +22,7 @@ export function IncidentDetail({ incident, alerts }: Props) {
           { key: "updated", label: "Zuletzt geändert", children: fmt(incident.updatedAt) },
           { key: "lastJob", label: "Letzter Job", children: fmt(incident.lastJobAt) },
           { key: "fp", label: "Fingerabdruck", children: <code>{incident.fingerprint.slice(0, 12)}</code> },
+          ...(incident.note ? [{ key: "note", label: "Hinweis", children: incident.note }] : []),
         ]}
       />
       <h3 style={{ marginTop: 32 }}>Meldungen ({alerts.length})</h3>

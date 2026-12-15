@@ -6,7 +6,7 @@
 //      (FACTORY_BROKER_SOCKET überschreibt den Pfad, nur für Tests).
 //   2. Der Client schreibt genau eine JSON-Zeile und schließt danach seine Schreibseite:
 //        {"action": "<aktion>", "args": ["<arg>", …], "job": "<jobId>"}\n
-//      `job` ist FACTORY_JOB_ID (leer außerhalb eines Jobs); `args` sind immer Strings.
+//      `job` ist FACTORY_JOB_ID („-“ außerhalb eines Jobs); `args` sind immer Strings.
 //   3. Der Broker antwortet und schließt die Verbindung (EOF). Die letzte Zeile der Antwort ist `EXIT <code>`,
 //      alles davor ist die Ausgabe der Aktion.
 //   iuk-act gibt die Ausgabe auf stdout aus und endet mit <code>. Fehlt die EXIT-Zeile: Code 70;
@@ -21,7 +21,7 @@ if (!action) {
 
 const chunks = [];
 const sock = net.createConnection(process.env.FACTORY_BROKER_SOCKET ?? "/run/factory-broker/broker.sock");
-sock.on("connect", () => sock.end(`${JSON.stringify({ action, args, job: process.env.FACTORY_JOB_ID ?? "" })}\n`));
+sock.on("connect", () => sock.end(`${JSON.stringify({ action, args, job: process.env.FACTORY_JOB_ID || "-" })}\n`));
 sock.on("data", (c) => chunks.push(c));
 sock.on("error", (e) => {
   console.error(`Broker nicht erreichbar: ${e.message}`);

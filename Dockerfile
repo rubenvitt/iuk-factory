@@ -46,8 +46,8 @@ RUN chmod 755 /app/bin/factory-worker /app/bin/iuk-act /app/bin/factory-report \
     && ln -s /app/bin/factory-worker /app/bin/iuk-act /app/bin/factory-report /usr/local/bin/
 
 # /work: Arbeitsbereich des Dev-Workers (Volume übernimmt den Besitzer aus dem Image).
+# Kein VOLUME /data: web bindet /data/factory per compose ein, worker-ops darf kein anonymes Volume bekommen.
 RUN mkdir -p /data/factory/transcripts /work && chown -R factory:factory /data /work
-VOLUME /data
 
 # Nach den COPY-Zeilen, damit ein neuer Commit nur diese Metadaten-Schicht ändert.
 ARG GIT_SHA=dev

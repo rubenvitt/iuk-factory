@@ -29,6 +29,21 @@ describe("iuk-act", () => {
     expect(request).toBe('{"action":"disk","args":["--top","5"],"job":"j1"}\n');
     expect(res).toMatchObject({ code: 3, stdout: "Platte: 97 %\nnoch eine Zeile\n" });
   });
+
+  it("sends job \"-\" outside a job", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "act-"));
+    const sock = join(dir, "b.sock");
+    let request = "";
+    const server = createServer((c) => {
+      c.on("data", (d) => (request += d));
+      c.on("end", () => c.end("EXIT 0\n"));
+    });
+    await new Promise<void>((r) => server.listen(sock, r));
+    await exec(bin("iuk-act"), ["status"], { FACTORY_BROKER_SOCKET: sock });
+    await exec(bin("iuk-act"), ["status"], { FACTORY_BROKER_SOCKET: sock, FACTORY_JOB_ID: "" });
+    server.close();
+    expect(request).toBe('{"action":"status","args":[],"job":"-"}\n'.repeat(2));
+  });
 });
 
 describe("factory-report", () => {
@@ -47,7 +62,7 @@ describe("factory-report", () => {
     writeFileSync(file, "Neuer Filter.\n");
     const env = {
       FACTORY_API_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-      FACTORY_WORKER_TOKEN: "tok",
+      FACTORY_JOB_TOKEN: "tok",
       FACTORY_JOB_ID: "j1",
       TMPDIR: tmpdir(),
     };
@@ -70,7 +85,7 @@ describe("factory-report", () => {
     for (const d of [cwd, tmp, elsewhere]) writeFileSync(join(d, "body.md"), "Text\n");
     symlinkSync(join(elsewhere, "body.md"), join(cwd, "link.md"));
     // no server: an accepted file fails later with 69 (API unreachable), a refused one before that
-    const env = { FACTORY_API_URL: "http://127.0.0.1:9", FACTORY_WORKER_TOKEN: "t", FACTORY_JOB_ID: "j", TMPDIR: tmp };
+    const env = { FACTORY_API_URL: "http://127.0.0.1:9", FACTORY_JOB_TOKEN: "t", FACTORY_JOB_ID: "j", TMPDIR: tmp };
     const report = (outcome: string, file: string) => exec(bin("factory-report"), [outcome, "x", "--body-file", file], env, cwd);
     expect((await report("pr", join(cwd, "body.md"))).code).toBe(69);
     expect((await report("review", join(tmp, "body.md"))).code).toBe(69);

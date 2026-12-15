@@ -40,6 +40,10 @@ export const jobs = sqliteTable(
     costUsd: real("cost_usd"),
     incidentId: text("incident_id"),
     requestId: text("request_id"),
+    // sha256 of the per-claim token the agent reports with; the token itself only goes to the worker
+    jobTokenHash: text("job_token_hash"),
+    // 0 while the finish hooks of a terminal job have not completed (replayed by the scheduler)
+    finalized: integer("finalized").notNull().default(0),
   },
   (t) => [index("jobs_status_role_idx").on(t.status, t.role)],
 );
@@ -55,6 +59,7 @@ export const incidents = sqliteTable(
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     lastJobAt: integer("last_job_at"),
+    note: text("note"),
   },
   (t) => [index("incidents_fingerprint_idx").on(t.fingerprint)],
 );

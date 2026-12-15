@@ -1,5 +1,5 @@
 import { ingestAlert, validIntakeToken, type AlertInput } from "@/lib/alerts";
-import { getSetting } from "@/lib/settings";
+import { readinessProblems } from "@/lib/health";
 
 export const dynamic = "force-dynamic";
 
@@ -20,11 +20,14 @@ async function parse(req: Request): Promise<AlertInput | null> {
 export async function POST(req: Request) {
   const m = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "");
   if (!m || !validIntakeToken(m[1])) return new Response("Unauthorized", { status: 401 });
-  if (!getSetting("ntfy_url")) return new Response("ntfy_url nicht gesetzt", { status: 503 });
+  // not ready (no ntfy, dead ops worker): ntfy-send then pushes the alert directly
+  const problems = readinessProblems();
+  if (problems.length) return new Response(problems.join("; "), { status: 503 });
   const input = await parse(req);
   if (!input) return new Response("Ungültige Anfrage", { status: 400 });
   try {
-    return Response.json(await ingestAlert(input), { status: 202 });
+    // on 502 ntfy-send pushes the alert directly
+    return Response.json(await ingestAlert(input, Date.now(), { senderFallsBack: true }), { status: 202 });
   } catch (err) {
     console.error("Alert-Eskalation fehlgeschlagen", err);
     return new Response("Eskalation fehlgeschlagen", { status: 502 });

@@ -1,6 +1,6 @@
 import { retryFailedEscalations } from "./alerts";
 import { gh, isInstalled } from "./github/app";
-import { enqueue, reapStale } from "./jobs";
+import { enqueue, failUnclaimedOps, reapStale, replayUnfinalized } from "./jobs";
 import { sendNtfy } from "./ntfy";
 import { getSetting, setSetting } from "./settings";
 import { weekKey } from "./time";
@@ -88,6 +88,8 @@ export function startScheduler(): void {
 async function runSteps(now: number): Promise<void> {
   const steps: [string, () => unknown][] = [
     ["reapStale", () => reapStale(now)],
+    ["replayUnfinalized", () => replayUnfinalized(now)],
+    ["failUnclaimedOps", () => failUnclaimedOps(now)],
     ["retryFailedEscalations", () => retryFailedEscalations(now)],
     ["tokenExpiry", () => warnTokenExpiry(now)],
   ];

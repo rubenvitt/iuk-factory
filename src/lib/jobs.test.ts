@@ -30,6 +30,22 @@ describe("jobs", () => {
     expect(claimNext("ops")).toBeNull();
   });
 
+  it("dev role claims nothing while another dev job runs", () => {
+    enqueue("feature", {});
+    enqueue("update_review", {});
+    expect(claimNext("dev")).not.toBeNull();
+    expect(claimNext("dev")).toBeNull();
+  });
+
+  it("every claim mints a fresh job token and stores only its hash", () => {
+    const j = enqueue("feature", {});
+    const first = claimNext("dev")!;
+    expect(first.token).toHaveLength(43);
+    expect(getJob(j.id)!.jobTokenHash).toMatch(/^[0-9a-f]{64}$/);
+    getDb().update(jobs).set({ status: "queued" }).run();
+    expect(claimNext("dev")!.token).not.toBe(first.token);
+  });
+
   it("paused job is claimed again after resumeAt", async () => {
     const j = enqueue("feature", {});
     claimNext("dev");

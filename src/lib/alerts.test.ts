@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb, openTestDb, setDbForTests } from "./db";
 import { alerts, incidents, jobs } from "./db/schema";
-import { enqueue, finish, claimNext, registerFinishHook, resetHooksForTests } from "./jobs";
+import { enqueue, finish, claimNext, registerFinishHook, replayUnfinalized, resetHooksForTests } from "./jobs";
 import { fingerprint, ingestAlert, isRecovery, onOpsFinished, retryFailedEscalations } from "./alerts";
+import { resetPollsForTests } from "./health";
 import { POST as ingestRoute } from "@/app/api/alerts/ingest/route";
 import { POST as ntfyRoute } from "@/app/api/alerts/ntfy/[token]/route";
 
@@ -33,10 +34,14 @@ describe("fingerprint / isRecovery", () => {
     expect(fingerprint("s", "⚠️ Disk 2026-12-15T10:00:00Z abcdef0123456789")).toBe(fingerprint("s", "Disk 2026-12-16 11:11 deadbeef99887766"));
     expect(fingerprint("a", "x")).not.toBe(fingerprint("b", "x"));
   });
-  it("detects recoveries", () => {
-    expect(isRecovery("✅ RAM ok")).toBe(true);
-    expect(isRecovery("Dienst wieder erreichbar")).toBe(true);
-    expect(isRecovery("RAM 91%")).toBe(false);
+  it("detects recoveries only from the headline", () => {
+    expect(isRecovery({ body: "✅ RAM ok" })).toBe(true);
+    expect(isRecovery({ title: "Dienst wieder erreichbar", body: "x" })).toBe(true);
+    expect(isRecovery({ body: "\n  Dienst resolved\nmehr" })).toBe(true);
+    expect(isRecovery({ body: "RAM 91%" })).toBe(false);
+    expect(isRecovery({ body: "Error remains unresolved" })).toBe(false);
+    expect(isRecovery({ title: "Unrecovered read error", body: "x" })).toBe(false);
+    expect(isRecovery({ body: "⚠️ backup fehlgeschlagen\nrestic: snapshot recovered\n✅ ok" })).toBe(false);
   });
 });
 
@@ -65,8 +70,38 @@ describe("ingestAlert", () => {
     expect(all(incidents)[0].status).toBe("resolved");
     expect(all(jobs)).toHaveLength(1);
     expect(all(alerts)).toHaveLength(2);
-    expect((await ingestAlert({ source: "other", body: "✅ ok" }, T0)).incidentId).toBeNull();
-    expect(all(alerts)).toHaveLength(2);
+  });
+
+  it("a recovery with nothing open is stored as a resolved incident", async () => {
+    const r = await ingestAlert({ source: "other", body: "✅ ok" }, T0);
+    expect(r).toMatchObject({ jobId: null, escalatedDirectly: false });
+    expect(all(incidents)).toMatchObject([{ id: r.incidentId, status: "resolved" }]);
+    expect(all(alerts)).toHaveLength(1);
+    expect(all(jobs)).toHaveLength(0);
+  });
+
+  it("a failure whose log tail mentions a recovery word is a failure", async () => {
+    const body = "⚠️ iuk-server: backup.service fehlgeschlagen\nrestic: lock recovered\nindex resolved, upload failed";
+    const r = await ingestAlert({ source: "iuk-server", body }, T0);
+    expect(r.jobId).not.toBeNull();
+    expect(all(incidents)[0].status).toBe("open");
+    expect(all(alerts)).toHaveLength(1);
+  });
+
+  it("\"unresolved\" is no recovery", async () => {
+    const r = await ingestAlert({ source: "s", title: "Error remains unresolved", body: "x" }, T0);
+    expect(r.jobId).not.toBeNull();
+    expect(all(incidents)[0].status).toBe("open");
+  });
+
+  it("a recovery resolves only the incident with the same subject", async () => {
+    const suite = await ingestAlert({ source: "iuk-server", body: "🔴 iuk-server: IUK-Suite gestört (seit 5 min)" }, T0);
+    const backup = await ingestAlert({ source: "iuk-server", body: "⚠️ iuk-server: backup.service fehlgeschlagen\nlog" }, T0 + 1000);
+    const r = await ingestAlert({ source: "iuk-server", body: "✅ iuk-server: IUK-Suite wieder gesund (Störung 12 min)" }, T0 + 2000);
+    expect(r.incidentId).toBe(suite.incidentId);
+    const status = (id: string | null) => all(incidents).find((i) => i.id === id)?.status;
+    expect(status(suite.incidentId)).toBe("resolved");
+    expect(status(backup.incidentId)).toBe("open");
   });
 
   it("ingest escalates directly over hourly ops limit", async () => {
@@ -81,11 +116,18 @@ describe("ingestAlert", () => {
   it("escalates directly while a dev job is paused or the token is missing", async () => {
     enqueue("feature", {});
     claimNext("dev");
-    getDb().update(jobs).set({ status: "paused", resumeAt: T0 }).run();
+    getDb().update(jobs).set({ status: "paused", resumeAt: T0 + 1 }).run();
     expect((await ingestAlert({ source: "s", title: "A", body: "x" }, T0)).escalatedDirectly).toBe(true);
     getDb().update(jobs).set({ status: "done" }).run();
     vi.stubEnv("FACTORY_CLAUDE_OAUTH_TOKEN", "");
     expect((await ingestAlert({ source: "s", title: "B", body: "x" }, T0)).escalatedDirectly).toBe(true);
+  });
+
+  it("a paused dev job whose reset has passed does not block ops", async () => {
+    enqueue("feature", {});
+    claimNext("dev");
+    getDb().update(jobs).set({ status: "paused", resumeAt: T0 - 1 }).run();
+    expect((await ingestAlert({ source: "s", title: "A", body: "x" }, T0)).escalatedDirectly).toBe(false);
   });
 
   it("does not re-escalate a directly escalated storm within the window", async () => {
@@ -114,6 +156,16 @@ describe("ops finish hook", () => {
     expect(init.headers.Title).toBe("iuk-server: RAM hoch");
     expect(init.headers.Click).toBe(`https://factory.iuk-ue.de/admin/vorfaelle/${inc.id}`);
     expect(init.headers.Priority).toBe("4");
+  });
+
+  it("a replayed escalation is not sent twice", async () => {
+    const inc = await finished("escalate", "Bitte prüfen");
+    expect(inc.status).toBe("escalated");
+    const job = all(jobs)[0];
+    getDb().update(jobs).set({ finalized: 0, finishedAt: 0 }).run();
+    expect(await replayUnfinalized(T0)).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(getDb().select().from(jobs).where(eq(jobs.id, job.id)).get()!.finalized).toBe(1);
   });
 
   it("ops resolved outcome sends nothing", async () => {
@@ -157,9 +209,9 @@ describe("failed escalations", () => {
 
   it("recovery also resolves escalated incidents", async () => {
     vi.stubEnv("FACTORY_CLAUDE_OAUTH_TOKEN", "");
-    const a = await ingestAlert({ source: "s", title: "Down", body: "x" }, T0);
+    const a = await ingestAlert({ source: "s", title: "Web down", body: "x" }, T0);
     expect(all(incidents)[0].status).toBe("escalated");
-    await ingestAlert({ source: "s", title: "wieder erreichbar", body: "x" }, T0 + 1000);
+    await ingestAlert({ source: "s", title: "Web wieder erreichbar", body: "x" }, T0 + 1000);
     expect(all(incidents)[0]).toMatchObject({ id: a.incidentId, status: "resolved" });
   });
 
@@ -174,6 +226,17 @@ describe("failed escalations", () => {
     expect(res.status).toBe(502);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(all(alerts)).toHaveLength(1);
+    // ntfy-send pushes the alert itself after the 502: no second escalation by the scheduler
+    expect(all(incidents)[0]).toMatchObject({ status: "escalated", note: expect.stringContaining("ntfy-send") });
+    await retryFailedEscalations(Date.now());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("the ntfy endpoint (Komodo, Beszel: no fallback) keeps a failed direct escalation for the retry", async () => {
+    vi.stubEnv("FACTORY_CLAUDE_OAUTH_TOKEN", "");
+    fetchMock.mockRejectedValue(new Error("down"));
+    const res = await ntfyRoute(new Request("http://x/api/alerts/ntfy/secret", { method: "POST", body: "Stack down" }), { params: Promise.resolve({ token: "secret" }) });
+    expect(res.status).toBe(502);
     expect(all(incidents)[0].status).toBe("escalation_failed");
   });
 });
@@ -191,6 +254,16 @@ describe("routes", () => {
     const res = await ntfyRoute(req("/api/alerts/ntfy/secret", { body: "RAM hoch", headers: { Title: "Beszel" } }), { params: Promise.resolve({ token: "secret" }) });
     expect(res.status).toBe(202);
     expect(all(incidents)[0].title).toBe("Beszel");
+  });
+
+  it("both ingest routes answer 503 while the ops worker is dead, so ntfy-send pushes directly", async () => {
+    resetPollsForTests(Date.now() - 11 * 60_000);
+    const ingest = await ingestRoute(req("/api/alerts/ingest", { body: "x", headers: { authorization: "Bearer secret", "x-source": "cron" } }));
+    const ntfy = await ntfyRoute(req("/api/alerts/ntfy/secret", { body: "RAM hoch" }), { params: Promise.resolve({ token: "secret" }) });
+    resetPollsForTests(Date.now());
+    expect([ingest.status, ntfy.status]).toEqual([503, 503]);
+    expect(await ingest.text()).toContain("Ops-Worker");
+    expect(all(incidents)).toHaveLength(0);
   });
 
   it("ingest returns 503 without ntfy_url, 401 without token", async () => {

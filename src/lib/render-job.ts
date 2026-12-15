@@ -13,6 +13,8 @@ export type RenderedJob = {
   kind: JobRow["kind"];
   payload: unknown;
   prompt: string;
+  /** For the agent's factory-report: valid for this job's report route while it runs, nothing else. */
+  token: string;
   claude: { oauthToken: string; maxTurns: number; timeoutMin: number; settings: object };
   cloneToken?: string;
   repo?: string;
@@ -78,7 +80,7 @@ function claudeSettings(role: "ops" | "dev"): object {
   return { permissions: { allow: DEV_ALLOW, deny: [...globs.map((g) => `Edit(${g})`), ...globs.map((g) => `Write(${g})`)] } };
 }
 
-export async function renderJob(job: JobRow): Promise<RenderedJob> {
+export async function renderJob(job: JobRow, token: string): Promise<RenderedJob> {
   const role = roleOf(job.kind);
   const payload = JSON.parse(job.payload) as Record<string, unknown>;
   const target: Pick<RenderedJob, "repo" | "cloneToken"> = {};
@@ -96,6 +98,7 @@ export async function renderJob(job: JobRow): Promise<RenderedJob> {
     kind: job.kind,
     payload,
     prompt: fillPrompt(getSetting(`prompt_${job.kind}`), { ...vars, repo: target.repo ?? "" }),
+    token,
     claude: {
       oauthToken: getSetting("claude_oauth_token"),
       maxTurns: getSetting(`${role}_max_turns`),

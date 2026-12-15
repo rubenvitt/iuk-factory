@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb, openTestDb, setDbForTests } from "./db";
-import { jobs } from "./db/schema";
+import { incidents, jobs } from "./db/schema";
+import { enqueue } from "./jobs";
 import { setSetting } from "./settings";
 import { resetSchedulerForTests, tick } from "./scheduler";
 
@@ -78,6 +79,21 @@ describe("scheduler", () => {
     expect(gh).toHaveBeenCalledTimes(1);
     release([]);
     await first;
+  });
+
+  it("fails queued ops jobs the worker does not take within 5 min and escalates their incident", async () => {
+    vi.stubEnv("FACTORY_NTFY_URL", "https://ntfy.test/t");
+    const t = Date.now();
+    getDb().insert(incidents).values({ id: "i1", fingerprint: "f", source: "s", title: "Platte voll", createdAt: t, updatedAt: t }).run();
+    const job = enqueue("ops", { incidentId: "i1" }, { incidentId: "i1" });
+    await tick(t + 4 * 60_000);
+    expect(kinds("ops")[0].status).toBe("queued");
+    await tick(t + 6 * 60_000);
+    expect(kinds("ops")[0]).toMatchObject({ id: job.id, status: "failed", summary: "Ops-Worker nimmt nicht an", finalized: 1 });
+    expect(getDb().select().from(incidents).get()!.status).toBe("escalated");
+    expect(ntfy).toHaveBeenCalledOnce();
+    expect(ntfy.mock.calls[0][0]).toMatchObject({ title: "iuk-server: Platte voll", body: "Ops-Worker nimmt nicht an" });
+    vi.unstubAllEnvs();
   });
 
   it("token warning turns into one expired notice after a year", async () => {

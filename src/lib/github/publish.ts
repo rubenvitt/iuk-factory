@@ -124,7 +124,9 @@ function scrubRequester(job: JobRow, text: string): string {
   const exact = (t: string, w: string) => t.replace(new RegExp(escape(w), "gi"), "[entfernt]");
   const word = (t: string, w: string) => t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escape(w)}(?![\\p{L}\\p{N}])`, "giu"), "[entfernt]");
   let out = req.description.length >= 3 ? exact(text, req.description) : text;
-  for (const w of [user.email, user.email.split("@")[0], ...user.name.split(/\s+/)]) if (w.length >= 3) out = word(out, w);
+  // whole name and local part at any length ("Li Xu"), single name parts only from 3 letters on
+  for (const w of [user.email, user.name.trim(), user.email.split("@")[0]]) if (w) out = word(out, w);
+  for (const w of user.name.split(/\s+/)) if (w.length >= 3) out = word(out, w);
   return out;
 }
 
@@ -141,14 +143,24 @@ export function secretIn(...texts: string[]): string | null {
   return null;
 }
 
-/** Lines the squashed commit adds; context and removed lines may mention anything that is already public. */
-async function addedLines(dir: string, base: string, commit: string): Promise<string> {
-  const diff = await git(dir, "diff", "-U0", "--no-color", "--no-ext-diff", base, commit);
-  return diff
-    .split("\n")
-    .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
-    .join("\n");
+type DiffLine = { file: string; added: boolean; text: string };
+
+/** Added and removed lines of the squashed commit; headers are told apart by position, not by a `+++` prefix. */
+async function diffLines(dir: string, base: string, commit: string): Promise<DiffLine[]> {
+  const out: DiffLine[] = [];
+  let file = "";
+  let header = false;
+  for (const l of (await git(dir, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", base, commit)).split("\n")) {
+    if (l.startsWith("diff --git ")) header = true;
+    else if (l.startsWith("@@")) header = false;
+    else if (header) file = /^(?:---|\+\+\+) [ab]\/(.*)$/.exec(l)?.[1] ?? file;
+    else if (l[0] === "+" || l[0] === "-") out.push({ file, added: l[0] === "+", text: l.slice(1) });
+  }
+  return out;
 }
+
+// Retention periods, host env and the virus scanner are reviewed by hand, wherever they appear.
+const PROTECTED_CONTENT = /retention|aufbewahr|l(ö|oe)schfrist|SUITE_HOST_|clam(av|d)/i;
 
 const FOOTER = (jobId: string) => `Erstellt von der IUK-Factory (Job ${jobId}).`;
 
@@ -166,11 +178,21 @@ export async function publishBundle(job: JobRow): Promise<{ prUrl: string } | { 
   if (!paths.length) throw new NoChangesError();
   const rejected = violations(paths, protectedGlobs());
   if (rejected.length) return { rejected };
-  const secret = secretIn(title, body, await addedLines(dir, base, commit));
+  const lines = await diffLines(dir, base, commit);
+  const touched = [...new Set(lines.filter((l) => PROTECTED_CONTENT.test(l.text)).map((l) => l.file))];
+  if (touched.length) return { rejected: touched };
+  // context and removed lines may mention anything that is already public
+  const secret = secretIn(title, body, lines.filter((l) => l.added).map((l) => l.text).join("\n"));
   if (secret) throw new Error(`Geheimnis im Ergebnis (${secret}), nichts veröffentlicht`);
 
-  const pushToken = await installationToken({ repo, permissions: { contents: "write" } });
-  await git(dir, "push", "-q", remoteUrl(repo, pushToken), `${commit}:refs/heads/${branch}`);
+  // idempotent for replays after a web restart: an existing branch or PR of this job is reused, never pushed over
+  const [existingPr] = await gh<{ html_url: string }[]>(`/repos/${repo}/pulls?state=all&head=${repo.split("/")[0]}:${branch}`);
+  if (existingPr) return { prUrl: existingPr.html_url };
+  const pushed = await git(dir, "ls-remote", remoteUrl(repo, await cloneTokenFor(repo)), `refs/heads/${branch}`);
+  if (!pushed.trim()) {
+    const pushToken = await installationToken({ repo, permissions: { contents: "write" } });
+    await git(dir, "push", "-q", remoteUrl(repo, pushToken), `${commit}:refs/heads/${branch}`);
+  }
   const pr = await gh<{ html_url: string }>(`/repos/${repo}/pulls`, {
     method: "POST",
     body: JSON.stringify({ title, body, head: branch, base: "main", draft: false }),

@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { openTestDb, setDbForTests } from "@/lib/db";
+import { eq } from "drizzle-orm";
+import { getDb, openTestDb, setDbForTests } from "@/lib/db";
+import { jobs } from "@/lib/db/schema";
 import { claimNext, enqueue, getJob, resetHooksForTests } from "@/lib/jobs";
 import { setSetting } from "@/lib/settings";
 import { POST as bundle } from "./jobs/[id]/bundle/route";
@@ -99,6 +101,36 @@ describe("worker routes", () => {
     expect(existsSync(join(process.env.FACTORY_DATA_DIR!, "bundles", `${j.id}.bundle`))).toBe(false);
     process.env.FACTORY_MAX_BUNDLE_BYTES = "50";
     expect((await bundle(post("1234"), ctx(j.id))).status).toBe(204);
+  });
+
+  it("the job token reports for its own running job and opens nothing else", async () => {
+    setSetting("claude_oauth_token", "tok");
+    const other = enqueue("feature", {});
+    const res = await getNext("dev", "dev-t");
+    const { job } = await res.json();
+    expect(job.id).toBe(other.id);
+    expect(job.token).toMatch(/^[\w-]{32,}$/);
+    expect(getJob(job.id)!.jobTokenHash).not.toContain(job.token);
+    const mine = (body: string) => post(body, job.token);
+
+    expect((await report(mine(JSON.stringify({ outcome: "pr", summary: "s" })), ctx(job.id))).status).toBe(204);
+    expect((await getNext("dev", job.token)).status).toBe(401);
+    expect((await finishRoute(mine(JSON.stringify({ status: "done" })), ctx(job.id))).status).toBe(401);
+    expect((await bundle(mine("B"), ctx(job.id))).status).toBe(401);
+    expect((await transcript(mine("{}"), ctx(job.id))).status).toBe(401);
+
+    const second = enqueue("feature", {});
+    getDb().update(jobs).set({ status: "running", jobTokenHash: "x" }).where(eq(jobs.id, second.id)).run();
+    expect((await report(mine(JSON.stringify({ outcome: "pr", summary: "fremd" })), ctx(second.id))).status).toBe(401);
+    expect(getJob(second.id)!.summary).toBeNull();
+    // the role token may still report (the worker's own error path)
+    expect((await report(post(JSON.stringify({ outcome: "pr", summary: "s" })), ctx(second.id))).status).toBe(204);
+  });
+
+  it("bundle and transcript only for a running job", async () => {
+    const j = enqueue("feature", {});
+    expect((await bundle(post("B"), ctx(j.id))).status).toBe(409);
+    expect((await transcript(post("{}"), ctx(j.id))).status).toBe(409);
   });
 
   it("finish and report on a non-running job return 409", async () => {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Meldet das Ergebnis des laufenden Jobs an die Job-API: POST $FACTORY_API_URL/api/worker/jobs/$FACTORY_JOB_ID/report.
-// Der Worker setzt FACTORY_API_URL, FACTORY_WORKER_TOKEN und FACTORY_JOB_ID für den Claude-Prozess.
+// Der Worker setzt FACTORY_API_URL, FACTORY_JOB_TOKEN und FACTORY_JOB_ID für den Claude-Prozess. Das Job-Token
+// gilt nur für den Bericht dieses Jobs, solange er läuft.
 // pr:     details = {prTitle: --title oder Zusammenfassung, prBody: Inhalt von --body-file}
 // review: details = {body: Inhalt von --body-file}
 // --body-file nur bei pr und review und nur unterhalb des Arbeits- oder Temp-Verzeichnisses (Exit 77 sonst).
@@ -26,8 +27,8 @@ try {
 const [outcome, summary, ...rest] = parsed.positionals;
 if (!OUTCOMES.includes(outcome) || !summary?.trim() || rest.length) fail(USAGE);
 
-const { FACTORY_API_URL: api, FACTORY_WORKER_TOKEN: token, FACTORY_JOB_ID: job } = process.env;
-if (!api || !token || !job) fail("FACTORY_API_URL, FACTORY_WORKER_TOKEN und FACTORY_JOB_ID fehlen (nur innerhalb eines Jobs nutzbar).");
+const { FACTORY_API_URL: api, FACTORY_JOB_TOKEN: token, FACTORY_JOB_ID: job } = process.env;
+if (!api || !token || !job) fail("FACTORY_API_URL, FACTORY_JOB_TOKEN und FACTORY_JOB_ID fehlen (nur innerhalb eines Jobs nutzbar).");
 
 // Only PR and review texts come from a file, and only from the working directory or the temp dir: the file
 // ends up in public PR text, so it must not be a way to post e.g. /proc/1/environ.

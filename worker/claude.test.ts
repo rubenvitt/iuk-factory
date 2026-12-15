@@ -50,13 +50,18 @@ describe("runClaude", () => {
     process.env.ANTHROPIC_API_KEY = "sk-ant-secret";
     process.env.FACTORY_SECRET_KEY = "very-secret";
     const dump = join(dir, "env");
-    await run(`fixture=ok.jsonl envdump=${dump}`, { env: { FACTORY_JOB_ID: "j1", SNEAKY: "x" } });
+    await run(`fixture=ok.jsonl envdump=${dump}`, {
+      env: { FACTORY_JOB_ID: "j1", FACTORY_JOB_TOKEN: "job-tok", FACTORY_WORKER_TOKEN: "role-tok", SNEAKY: "x" },
+    });
     const env = readFileSync(dump, "utf8");
     expect(env).not.toContain("ANTHROPIC_API_KEY");
     expect(env).not.toContain("very-secret");
     expect(env).not.toContain("SNEAKY");
     expect(env).toContain("CLAUDE_CODE_OAUTH_TOKEN=oauth-tok");
     expect(env).toContain("FACTORY_JOB_ID=j1");
+    expect(env).toContain("FACTORY_JOB_TOKEN=job-tok");
+    expect(env).not.toContain("FACTORY_WORKER_TOKEN");
+    expect(env).not.toContain("role-tok");
   });
 
   it("timeout kills child", async () => {

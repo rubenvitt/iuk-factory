@@ -53,7 +53,7 @@ export async function main(argv: string[]): Promise<void> {
     const job = await nextJob(apiUrl, token, role);
     if (!job) continue;
     console.log(`Job ${job.id} (${job.kind}) übernommen`);
-    const session = openSession(apiUrl, token, job.id);
+    const session = openSession(apiUrl, token, job);
     try {
       if (role === "ops") await runOpsJob(job, session);
       else await runDevJob(job, session, { workDir: process.env.FACTORY_WORK_DIR ?? "/work" });

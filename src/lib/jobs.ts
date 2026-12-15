@@ -1,9 +1,12 @@
-import { and, asc, eq, lt, lte, or, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { and, asc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { ensureHooksRegistered } from "./hooks";
 import { getDb, newId } from "./db";
 import { jobs, requests } from "./db/schema";
 
 export type JobRow = typeof jobs.$inferSelect;
+/** A freshly claimed job with the token its agent reports with (only the hash is stored). */
+export type ClaimedJob = JobRow & { token: string };
 export type Role = "ops" | "dev";
 export type FinishInput = {
   status: "done" | "failed" | "paused";
@@ -55,10 +58,12 @@ export function enqueue(
     .get();
 }
 
-export function claimNext(role: Role, now = Date.now()): JobRow | null {
+export const hashJobToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+/** At most one running job per role; every claim (also a resume) mints a new job token. */
+export function claimNext(role: Role, now = Date.now()): ClaimedJob | null {
   return getDb().transaction((tx) => {
-    if (role === "ops" && tx.select().from(jobs).where(and(eq(jobs.role, "ops"), eq(jobs.status, "running"))).get())
-      return null;
+    if (tx.select().from(jobs).where(and(eq(jobs.role, role), eq(jobs.status, "running"))).get()) return null;
     const next = tx
       .select()
       .from(jobs)
@@ -73,12 +78,14 @@ export function claimNext(role: Role, now = Date.now()): JobRow | null {
     if (!next) return null;
     if (next.requestId)
       tx.update(requests).set({ status: "building" }).where(and(eq(requests.id, next.requestId), eq(requests.status, "queued"))).run();
-    return tx
+    const token = randomBytes(32).toString("base64url");
+    const row = tx
       .update(jobs)
-      .set({ status: "running", startedAt: next.startedAt ?? now, heartbeatAt: now, resumeAt: null })
+      .set({ status: "running", startedAt: next.startedAt ?? now, heartbeatAt: now, resumeAt: null, jobTokenHash: hashJobToken(token) })
       .where(eq(jobs.id, next.id))
       .returning()
       .get();
+    return { ...row, token };
   });
 }
 
@@ -108,23 +115,65 @@ export async function finish(id: string, input: FinishInput, now = Date.now()): 
   if (input.summary !== undefined) set.summary = input.summary;
   if (input.costUsd !== undefined) set.costUsd = input.costUsd;
   if (input.result !== undefined) set.result = JSON.stringify(input.result);
-  const job = getDb().update(jobs).set(set).where(runningJob(id)).returning().get();
+  // finalized = 0 until the hooks are through; a web restart in between is caught by replayUnfinalized
+  const job = getDb().update(jobs).set({ ...set, finalized: 0 }).where(runningJob(id)).returning().get();
   if (!job) return null;
+  return runHooks(job);
+}
 
-  ensureHooksRegistered();
-  const before = { outcome: job.outcome, summary: job.summary, result: job.result };
-  for (const hook of hooks.get(job.kind) ?? []) {
-    try {
-      await hook(job);
-    } catch (err) {
-      console.error(`Finish-Hook für Job ${id} fehlgeschlagen`, err);
+const finalizing = new Set<string>();
+
+/** Runs the finish hooks of a terminal job and marks it finalized; hooks must be idempotent (replays). */
+export async function runHooks(job: JobRow): Promise<JobRow> {
+  if (finalizing.has(job.id)) return job;
+  finalizing.add(job.id);
+  try {
+    ensureHooksRegistered();
+    const before = { outcome: job.outcome, summary: job.summary, result: job.result };
+    for (const hook of hooks.get(job.kind) ?? []) {
+      try {
+        await hook(job);
+      } catch (err) {
+        console.error(`Finish-Hook für Job ${job.id} fehlgeschlagen`, err);
+      }
     }
+    // hooks may rewrite outcome, summary and result for later hooks; persist what they changed
+    const after = { outcome: job.outcome, summary: job.summary, result: job.result };
+    const changed = Object.entries(after).some(([k, v]) => v !== before[k as keyof typeof before]);
+    getDb().update(jobs).set({ ...(changed ? after : {}), finalized: 1 }).where(eq(jobs.id, job.id)).run();
+    job.finalized = 1;
+    return job;
+  } finally {
+    finalizing.delete(job.id);
   }
-  // hooks may rewrite outcome, summary and result for later hooks; persist what they changed
-  const after = { outcome: job.outcome, summary: job.summary, result: job.result };
-  if (Object.entries(after).some(([k, v]) => v !== before[k as keyof typeof before]))
-    getDb().update(jobs).set(after).where(eq(jobs.id, id)).run();
-  return job;
+}
+
+const REPLAY_AFTER_MS = 2 * 60_000;
+
+/** Re-runs the hooks of jobs whose finish was cut off (web restart); called by the scheduler. */
+export async function replayUnfinalized(now = Date.now()): Promise<number> {
+  const open = getDb()
+    .select()
+    .from(jobs)
+    // cancelled jobs never had hooks
+    .where(and(inArray(jobs.status, ["done", "failed"]), eq(jobs.finalized, 0), lt(jobs.finishedAt, now - REPLAY_AFTER_MS)))
+    .all();
+  for (const j of open) await runHooks(j);
+  return open.length;
+}
+
+const UNCLAIMED_MS = 5 * 60_000;
+
+/** Alerts must not wait for a dead ops worker: queued ops jobs older than 5 min fail, their hook escalates. */
+export async function failUnclaimedOps(now = Date.now()): Promise<number> {
+  const stale = getDb()
+    .update(jobs)
+    .set({ status: "failed", outcome: "worker_lost", summary: "Ops-Worker nimmt nicht an", finishedAt: now, finalized: 0 })
+    .where(and(eq(jobs.role, "ops"), eq(jobs.status, "queued"), lt(jobs.createdAt, now - UNCLAIMED_MS)))
+    .returning()
+    .all();
+  for (const j of stale) await runHooks(j);
+  return stale.length;
 }
 
 export async function reapStale(now = Date.now()): Promise<number> {
@@ -143,7 +192,7 @@ export async function claimWithWait(
   timeoutMs = 25_000,
   intervalMs = 1_000,
   signal?: AbortSignal,
-): Promise<JobRow | null> {
+): Promise<ClaimedJob | null> {
   const end = Date.now() + timeoutMs;
   for (;;) {
     if (signal?.aborted) return null;

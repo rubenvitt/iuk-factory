@@ -24,6 +24,16 @@ describe("sendNtfy", () => {
     expect(init.headers.Title).toMatch(/^=\?UTF-8\?B\?/);
   });
 
+  it("gives up on a hanging ntfy after 10 s", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const fetchMock = vi.fn().mockResolvedValue(new Response("ok"));
+    vi.stubGlobal("fetch", fetchMock);
+    await sendNtfy({ title: "t", body: "b" }, 0);
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+    timeout.mockRestore();
+  });
+
   it("retries 3 times then throws", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("no", { status: 500 }));
     vi.stubGlobal("fetch", fetchMock);

@@ -15,7 +15,7 @@ export async function sendNtfy(msg: NtfyMessage, retryDelayMs = 5_000, attempts 
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, retryDelayMs));
     try {
-      const res = await fetch(url, { method: "POST", headers, body: msg.body });
+      const res = await fetch(url, { method: "POST", headers, body: msg.body, signal: AbortSignal.timeout(10_000) });
       if (res.ok) return;
       last = new Error(`ntfy antwortete mit ${res.status}`);
     } catch (err) {

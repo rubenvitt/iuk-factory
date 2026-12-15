@@ -7,7 +7,8 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { getDb, openTestDb, setDbForTests } from "@/lib/db";
 import { jobs, requests, users } from "@/lib/db/schema";
-import { claimNext, enqueue, finish, getJob, type JobRow } from "@/lib/jobs";
+import { claimNext, enqueue, finish, getJob, replayUnfinalized, type JobRow } from "@/lib/jobs";
+import { tick } from "@/lib/scheduler";
 import { setSetting } from "@/lib/settings";
 import { resetTokenCache } from "./app";
 import { publishBundle, redact, secretIn, setRemoteUrlForTests, violations } from "./publish";
@@ -20,6 +21,7 @@ const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.expor
 let tmp: string;
 let remote: string;
 let work: string;
+let openPrs: string[];
 let fetchMock: Mock<(url: string, init?: RequestInit) => Promise<Response>>;
 
 beforeEach(() => {
@@ -45,11 +47,18 @@ beforeEach(() => {
   git(work, "push", "-q", remote, "main");
   setRemoteUrlForTests(() => remote);
 
-  fetchMock = vi.fn(async (url: string) => {
+  openPrs = [];
+  fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith("/access_tokens"))
       return Response.json({ token: "ghs_secret", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
-    if (url === "https://api.github.com/repos/o/suite/pulls")
+    if (url === "https://api.github.com/repos/o/suite/pulls" && init?.method === "POST") {
+      openPrs.push(JSON.parse(String(init.body)).head);
       return Response.json({ html_url: "https://github.com/o/suite/pull/7", number: 7 }, { status: 201 });
+    }
+    if (url.startsWith("https://api.github.com/repos/o/suite/pulls?")) {
+      const head = new URL(url).searchParams.get("head");
+      return Response.json(openPrs.filter((h) => head === null || `o:${h}` === head).map(() => ({ html_url: "https://github.com/o/suite/pull/7" })));
+    }
     return new Response("unerwartet", { status: 500 });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -170,6 +179,49 @@ describe("publishBundle", () => {
     const tip = `refs/heads/factory/${job.id}`;
     expect(git(remote, "rev-parse", `${tip}^`)).toBe(oldMain);
     expect(git(remote, "diff", "--name-only", `${tip}^`, tip)).toBe("feature.ts");
+  });
+
+  it("redacts short complete names and e-mail local parts", async () => {
+    getDb().update(users).set({ name: "Li Xu", email: "lx@example.org" }).run();
+    const job = runningFeatureJob({ prTitle: "Filter für Li Xu", prBody: "Danke, LI XU (lx@example.org, kurz lx). Linux bleibt." });
+    makeBundle(job.id, (d) => writeFileSync(join(d, "feature.ts"), "export {};\n"));
+    expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7" });
+    const [, init] = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith("/pulls") && i?.method === "POST")!;
+    const pr = JSON.parse(String(init?.body));
+    expect(pr.title).toBe("Filter für [entfernt]");
+    expect(pr.body).not.toMatch(/li xu|\blx\b|example\.org/i);
+    expect(pr.body).toContain("Linux bleibt.");
+  });
+
+  it("rejects changes under .claude by default", async () => {
+    const job = runningFeatureJob({ prTitle: "T", prBody: "B" });
+    makeBundle(job.id, (d) => {
+      mkdirSync(join(d, ".claude"), { recursive: true });
+      writeFileSync(join(d, ".claude/settings.json"), "{}\n");
+    });
+    expect(await publishBundle(job)).toEqual({ rejected: [".claude/settings.json"] });
+    expect(remoteBranches()).toBe("");
+  });
+
+  it("rejects added or removed lines about retention, host env or the virus scanner", async () => {
+    git(work, "checkout", "-q", "main");
+    commit("cfg", (d) => writeFileSync(join(d, "cfg.ts"), "export const host = process.env.SUITE_HOST_URL;\nexport const a = 1;\n"));
+    git(work, "push", "-q", remote, "main");
+    const cases: [(d: string) => void, string][] = [
+      [(d) => writeFileSync(join(d, "a.ts"), "export const RETENTION_DAYS = 30;\n"), "a.ts"],
+      [(d) => writeFileSync(join(d, "doku.md"), "Die Löschfrist beträgt 10 Jahre.\n"), "doku.md"],
+      [(d) => writeFileSync(join(d, "cfg.ts"), "export const a = 1;\n"), "cfg.ts"],
+      [(d) => writeFileSync(join(d, "scan.ts"), "await fetch('http://clamav:3310');\n"), "scan.ts"],
+    ];
+    for (const [change, file] of cases) {
+      const job = runningFeatureJob({ prTitle: "T", prBody: "B" });
+      makeBundle(job.id, change);
+      git(work, "checkout", "-q", "refs/heads/main");
+      expect(await publishBundle(job)).toEqual({ rejected: [file] });
+      await finish(job.id, { status: "done" });
+      expect(getJob(job.id)!.outcome).toBe("rejected_paths");
+    }
+    expect(remoteBranches()).toBe("");
   });
 
   it("publish pushes branch and opens PR", async () => {
@@ -312,5 +364,65 @@ describe("finish hooks", () => {
     const job = runningFeatureJob({ prTitle: "T", prBody: "B" });
     makeBundle(job.id, (d) => writeFileSync(join(d, "TOKENS.md"), "Präfixe: ghs_ und ghp_\nweitere Zeile\n"));
     expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7" });
+  });
+});
+
+describe("replay after a web restart", () => {
+  // a Tuesday noon: no sweep due
+  const NOW = Date.UTC(2026, 11, 15, 12);
+  const crashAfterStatusWrite = (id: string) =>
+    getDb().update(jobs).set({ status: "done", finishedAt: NOW - 3 * 60_000, finalized: 0 }).where(eq(jobs.id, id)).run();
+  const posts = () => fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith("/pulls") && i?.method === "POST").length;
+  const request = () => getDb().select().from(requests).where(eq(requests.id, "r1")).get()!;
+
+  it("the scheduler runs the hooks a crash cut off, once", async () => {
+    const job = runningFeatureJob({ prTitle: "Filter", prBody: "Body" });
+    makeBundle(job.id, (d) => writeFileSync(join(d, "feature.ts"), "export {};\n"));
+    crashAfterStatusWrite(job.id);
+    vi.spyOn(console, "error").mockImplementation(() => {}); // the Dependabot poll of the same tick has no stand-in
+    await tick(NOW - 60_000);
+    expect(getJob(job.id)).toMatchObject({ outcome: "pr", finalized: 0 });
+    await tick(NOW);
+    expect(getJob(job.id)).toMatchObject({ outcome: "pr_opened", finalized: 1 });
+    expect(request()).toMatchObject({ status: "pr_open", prUrl: "https://github.com/o/suite/pull/7" });
+    expect(posts()).toBe(1);
+    await tick(NOW + 60_000);
+    expect(posts()).toBe(1);
+  });
+
+  it("a replay reuses the pushed branch and an existing PR", async () => {
+    const job = runningFeatureJob({ prTitle: "Filter", prBody: "Body" });
+    makeBundle(job.id, (d) => writeFileSync(join(d, "feature.ts"), "export {};\n"));
+    await finish(job.id, { status: "done" });
+    const tip = git(remote, "rev-parse", `refs/heads/factory/${job.id}`);
+    // crash after push and PR, before the hooks were marked done
+    getDb().update(jobs).set({ outcome: "pr", finishedAt: NOW - 3 * 60_000, finalized: 0 }).where(eq(jobs.id, job.id)).run();
+    expect(await replayUnfinalized(NOW)).toBe(1);
+    expect(getJob(job.id)).toMatchObject({ outcome: "pr_opened", finalized: 1 });
+    expect(git(remote, "rev-parse", `refs/heads/factory/${job.id}`)).toBe(tip);
+    expect(posts()).toBe(1);
+
+    // crash after the push, before the PR: the branch stays, the PR is opened
+    openPrs = [];
+    getDb().update(jobs).set({ outcome: "pr", finalized: 0 }).where(eq(jobs.id, job.id)).run();
+    await replayUnfinalized(NOW);
+    expect(git(remote, "rev-parse", `refs/heads/factory/${job.id}`)).toBe(tip);
+    expect(posts()).toBe(2);
+  });
+
+  it("a replayed refund keeps the first reason", async () => {
+    const job = runningFeatureJob({ prTitle: "T", prBody: "B" });
+    makeBundle(job.id, (d) => writeFileSync(join(d, ".env"), "X=1\n"));
+    await finish(job.id, { status: "done" });
+    expect(request()).toMatchObject({ status: "failed", refunded: 1, reason: "Die Änderung betraf geschützte Bereiche und wurde verworfen." });
+    getDb().update(jobs).set({ outcome: "error", finishedAt: NOW - 3 * 60_000, finalized: 0 }).where(eq(jobs.id, job.id)).run();
+    await replayUnfinalized(NOW);
+    expect(request()).toMatchObject({ refunded: 1, reason: "Die Änderung betraf geschützte Bereiche und wurde verworfen." });
+  });
+
+  it("a cancelled job is never replayed", async () => {
+    const job = enqueue("feature", { requestId: "r1" }, { requestId: "r1" });
+    getDb().update(jobs).set({ status: "cancelled", finishedAt: 0 }).where(eq(jobs.id, job.id)).run();
+    expect(await replayUnfinalized(NOW)).toBe(0);
   });
 });

@@ -5,9 +5,9 @@ import { authJob } from "@/lib/worker-auth";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
-  const a = authJob(req, id);
+  // the agent's factory-report holds only the job token of this claim
+  const a = authJob(req, id, { jobToken: true });
   if ("error" in a) return a.error;
-  if (a.job.status !== "running") return new Response("Job läuft nicht", { status: 409 });
   const body = await req.json().catch(() => null);
   if (!body || typeof body.outcome !== "string" || typeof body.summary !== "string")
     return new Response("outcome und summary erforderlich", { status: 400 });

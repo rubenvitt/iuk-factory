@@ -16,5 +16,5 @@ export async function GET(req: Request) {
   const timeout = Number(process.env.FACTORY_POLL_TIMEOUT_MS ?? 25_000);
   const job = await claimWithWait(role, timeout, Math.min(1_000, timeout), req.signal);
   if (!job) return new Response(null, { status: 204 });
-  return Response.json({ job: await renderJob(job) });
+  return Response.json({ job: await renderJob(job, job.token) });
 }

@@ -39,8 +39,9 @@ export async function submitRequest(
   });
 }
 
+/** Once per request: a replayed finish hook keeps the first reason. */
 export function refund(requestId: string, reason: string): void {
-  getDb().update(requests).set({ refunded: 1, reason }).where(eq(requests.id, requestId)).run();
+  getDb().update(requests).set({ refunded: 1, reason }).where(and(eq(requests.id, requestId), eq(requests.refunded, 0))).run();
 }
 
 /** Admin cancel: only while the job is still queued; refunds the quota. */

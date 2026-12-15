@@ -11,6 +11,7 @@ import {
 
 const PROTECTED_PATHS = [
   ".github/**",
+  ".claude/**",
   "**/.env*",
   "**/*retention*",
   "**/*retention*/**",
