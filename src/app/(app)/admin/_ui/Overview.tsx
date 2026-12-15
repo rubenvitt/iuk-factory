@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, Col, Input, Row, Space, Statistic, Tag } from "antd";
+import { Alert, Button, Card, Col, Input, Row, Space, Statistic, Tag, theme } from "antd";
 import { saveSettings } from "../einstellungen/actions";
 import { GithubAppButton } from "./GithubAppButton";
 import { fmt, KIND_LABEL } from "./labels";
@@ -52,8 +52,9 @@ function SecretField({ settingKey, placeholder }: { settingKey: "claude_oauth_to
 }
 
 function Step({ done, title, children }: { done: boolean; title: string; children: ReactNode }) {
+  const { token } = theme.useToken();
   return (
-    <div style={{ padding: "12px 0", borderBottom: "1px solid #f0f0f0" }}>
+    <div style={{ padding: "12px 0", borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
       <div style={{ marginBottom: 8 }}>
         <Tag color={done ? "success" : "default"}>{done ? "erledigt" : "offen"}</Tag>
         <strong>{title}</strong>

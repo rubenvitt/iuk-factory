@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Pagination, Tag } from "antd";
+import { Alert, Button, Pagination, Tag, theme } from "antd";
 import { toViewItems, type ViewItem } from "@/lib/transcript-view";
 
 const PAGE_SIZE = 50;
@@ -21,6 +21,7 @@ type Chunk = { lines: object[]; next: number; size: number; status: string };
 
 /** Loads the transcript in byte chunks from the admin API; follows a live job by polling. */
 export function Transkript({ jobId }: { jobId: string }) {
+  const { token } = theme.useToken();
   const [lines, setLines] = useState<object[]>([]);
   const [pos, setPos] = useState({ next: 0, size: 0, status: "" });
   const [loading, setLoading] = useState(false);
@@ -76,11 +77,11 @@ export function Transkript({ jobId }: { jobId: string }) {
       {live && <Tag color="processing">live</Tag>}
       {items.length === 0 && <p>{pos.status ? "Noch kein Transkript." : "Lade …"}</p>}
       {shown.map((item) => (
-        <details key={item.key} open={KIND[item.kind].open} style={{ borderBottom: "1px solid #f0f0f0", padding: "6px 0" }}>
+        <details key={item.key} open={KIND[item.kind].open} style={{ borderBottom: `1px solid ${token.colorBorderSecondary}`, padding: "8px 0" }}>
           <summary style={{ cursor: "pointer" }}>
             <Tag color={KIND[item.kind].color}>{KIND[item.kind].label}</Tag>
             {item.title}
-            {item.at && <span style={{ color: "#888", marginLeft: 8 }}>{item.at}</span>}
+            {item.at && <span style={{ color: token.colorTextTertiary, marginLeft: 8 }}>{item.at}</span>}
           </summary>
           <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: 400, overflow: "auto", margin: "6px 0 0", fontSize: 12 }}>{item.body}</pre>
         </details>

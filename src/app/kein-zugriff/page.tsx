@@ -1,22 +1,26 @@
-import { Result } from "antd";
+import { Button } from "antd";
 import { signOut } from "@/auth";
+import { EmptyState } from "../_ui/EmptyState";
 
 export default function NoAccess() {
   return (
-    <Result
-      status="403"
-      title="Kein Zugriff"
-      subTitle="Dein Konto ist für die IUK Factory nicht freigeschaltet."
-      extra={
-        <form
-          action={async () => {
-            "use server";
-            await signOut({ redirectTo: "/" });
-          }}
-        >
-          <button type="submit">Abmelden</button>
-        </form>
-      }
-    />
+    <div className="center-page">
+      <EmptyState
+        illustration="lock"
+        title="Kein Zugriff"
+        text="Dein Konto ist für die IUK Factory nicht freigeschaltet."
+        boxed={false}
+        action={
+          <form
+            action={async () => {
+              "use server";
+              await signOut({ redirectTo: "/" });
+            }}
+          >
+            <Button htmlType="submit">Abmelden</Button>
+          </form>
+        }
+      />
+    </div>
   );
 }

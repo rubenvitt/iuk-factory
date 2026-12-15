@@ -1,5 +1,16 @@
-import { Result } from "antd";
+import { Button } from "antd";
+import { EmptyState } from "./_ui/EmptyState";
 
 export default function Forbidden() {
-  return <Result status="403" title="Kein Zugriff" subTitle="Nur für Admins." />;
+  return (
+    <div className="center-page">
+      <EmptyState
+        illustration="lock"
+        title="Kein Zugriff"
+        text="Diese Seite ist nur für Admins."
+        action={<Button href="/wuensche">Zu meinen Wünschen</Button>}
+        boxed={false}
+      />
+    </div>
+  );
 }

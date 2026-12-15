@@ -4,6 +4,8 @@ import { getDb } from "@/lib/db";
 import { incidents, jobs, requests, users } from "@/lib/db/schema";
 import { getSetting, isSet } from "@/lib/settings";
 import { weekKey } from "@/lib/time";
+import { Illustration } from "@/app/_ui/Illustration";
+import { PageHeader } from "@/app/_ui/PageHeader";
 import { Overview } from "./_ui/Overview";
 
 export const dynamic = "force-dynamic";
@@ -45,7 +47,11 @@ export default async function AdminOverviewPage() {
   await requireAdmin();
   return (
     <>
-      <h2>Übersicht</h2>
+      <PageHeader
+        title="Übersicht"
+        description="Was die Factory gerade tut und ob alles eingerichtet ist."
+        actions={<Illustration name="monitor" size={96} className="hide-mobile" />}
+      />
       <Overview {...loadOverview()} />
     </>
   );

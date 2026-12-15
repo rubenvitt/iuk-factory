@@ -4,6 +4,7 @@ import { requireAdmin } from "@/auth";
 import { getDb } from "@/lib/db";
 import { incidents, requests } from "@/lib/db/schema";
 import { getJob } from "@/lib/jobs";
+import { PageHeader } from "@/app/_ui/PageHeader";
 import { JobDetail } from "./_ui/JobDetail";
 import { Transkript } from "./_ui/Transkript";
 
@@ -22,7 +23,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   } catch {}
   return (
     <>
-      <h2>Job {job.id}</h2>
+      <PageHeader
+        title={
+          <>
+            Job <span className="mono">{job.id}</span>
+          </>
+        }
+        description="Bericht, Auftrag und Transkript dieses Laufs."
+      />
       <JobDetail
         job={{
           id: job.id,
@@ -43,7 +51,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         incident={incident ?? null}
         requestTitle={request?.title ?? null}
       />
-      <h3 style={{ marginTop: 32 }}>Transkript</h3>
+      <h2 className="section-title">Transkript</h2>
       <Transkript jobId={job.id} />
     </>
   );

@@ -3,6 +3,7 @@ import { requireAdmin } from "@/auth";
 import { getDb } from "@/lib/db";
 import { jobs, requests, users } from "@/lib/db/schema";
 import { moduleTitles } from "@/lib/modules";
+import { PageHeader } from "@/app/_ui/PageHeader";
 import { WishTable } from "./_ui/WishTable";
 
 export const dynamic = "force-dynamic";
@@ -45,7 +46,7 @@ export default async function AdminWishesPage() {
   await requireAdmin();
   return (
     <>
-      <h2>Alle Wünsche</h2>
+      <PageHeader title="Alle Wünsche" description="Was eingereicht wurde und was daraus geworden ist." />
       <WishTable rows={loadWishes(await moduleTitles())} />
     </>
   );
