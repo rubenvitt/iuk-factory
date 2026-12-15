@@ -1,5 +1,6 @@
 import { onOpsFinished } from "./alerts";
 import { registerFinishHook } from "./jobs";
+import { onFeatureFinished } from "./requests";
 
 let registered = false;
 
@@ -7,5 +8,7 @@ let registered = false;
 export function ensureHooksRegistered(): void {
   if (registered) return;
   registered = true;
+  // Task 7: GitHub hook for "feature" goes here, before the requests hook.
+  registerFinishHook("feature", onFeatureFinished);
   registerFinishHook("ops", onOpsFinished);
 }

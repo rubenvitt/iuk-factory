@@ -1,0 +1,62 @@
+import { eq } from "drizzle-orm";
+import { getDb, newId } from "./db";
+import { requests, users } from "./db/schema";
+import { enqueue, type JobRow } from "./jobs";
+import { listModules } from "./modules";
+import { globalLeft, quotaFor } from "./quota";
+import { weekKey } from "./time";
+
+export type RequestRow = typeof requests.$inferSelect;
+
+export class QuotaError extends Error {}
+
+export async function submitRequest(
+  userId: string,
+  input: { title: string; description: string; module: string },
+  now = new Date(),
+): Promise<RequestRow> {
+  const title = input.title.trim();
+  const description = input.description.trim();
+  if (title.length < 5 || title.length > 120) throw new Error("Der Titel muss 5 bis 120 Zeichen lang sein.");
+  if (description.length < 20 || description.length > 4000)
+    throw new Error("Die Beschreibung muss 20 bis 4000 Zeichen lang sein.");
+  if (!(await listModules()).includes(input.module)) throw new Error("Unbekanntes Modul.");
+
+  const user = getDb().select().from(users).where(eq(users.id, userId)).get();
+  if (!user || user.blocked) throw new Error("Dein Zugang ist gesperrt.");
+  if (quotaFor(userId, now).left <= 0) throw new QuotaError("Dein Kontingent für diese Woche ist aufgebraucht.");
+  if (globalLeft(now) <= 0) throw new QuotaError("Das Wochenkontingent aller Wünsche ist aufgebraucht.");
+
+  // No await between the quota check and the insert, so concurrent submits cannot overshoot.
+  const row = getDb()
+    .insert(requests)
+    .values({ id: newId(), userId, title, description, module: input.module, createdAt: now.getTime(), weekKey: weekKey(now) })
+    .returning()
+    .get();
+  enqueue("feature", { requestId: row.id }, { requestId: row.id });
+  return row;
+}
+
+export function refund(requestId: string, reason: string): void {
+  getDb().update(requests).set({ refunded: 1, reason }).where(eq(requests.id, requestId)).run();
+}
+
+/** Finish hook for `feature` jobs (paused jobs never reach hooks, the request stays as is). */
+export async function onFeatureFinished(job: JobRow): Promise<void> {
+  if (!job.requestId) return;
+  const set = (v: Partial<RequestRow>) => getDb().update(requests).set(v).where(eq(requests.id, job.requestId!)).run();
+  if (job.status === "done" && job.outcome === "pr_opened") {
+    const prUrl = (JSON.parse(job.result ?? "{}") as { prUrl?: string }).prUrl;
+    set({ status: "pr_open", prUrl });
+  } else if (job.status === "done" && (job.outcome === "unclear" || job.outcome === "infeasible")) {
+    set({ status: "unclear" });
+    refund(job.requestId, job.summary ?? "Der Wunsch war nicht eindeutig umsetzbar.");
+  } else {
+    set({ status: "failed" });
+    const why =
+      job.outcome === "rejected_paths" ? "Die Änderung betraf geschützte Bereiche und wurde verworfen."
+      : job.outcome === "worker_lost" ? "Der Worker ist ausgefallen."
+      : job.summary ?? "Die Umsetzung ist fehlgeschlagen.";
+    refund(job.requestId, why);
+  }
+}
