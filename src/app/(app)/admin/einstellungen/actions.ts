@@ -7,8 +7,9 @@ import { checkSetting, getSetting, isSet, setSetting, SETTINGS, type SettingKey 
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
-type Field = "secret" | "number" | "text" | "textarea";
-type Def = { key: SettingKey; label: string; field: Field; editable?: boolean; hidden?: boolean };
+type Field = "secret" | "number" | "text" | "textarea" | "select";
+type Option = { value: string; label: string };
+type Def = { key: SettingKey; label: string; field: Field; editable?: boolean; hidden?: boolean; options?: Option[] };
 
 const GROUPS: { title: string; items: Def[] }[] = [
   {
@@ -18,6 +19,17 @@ const GROUPS: { title: string; items: Def[] }[] = [
       { key: "ntfy_url", label: "ntfy-Adresse für Eskalationen", field: "secret", editable: true },
       { key: "suite_repo", label: "Repository iuk-suite", field: "text", editable: true },
       { key: "server_repo", label: "Repository iuk-server", field: "text", editable: true },
+      {
+        key: "automerge",
+        label: "Auto-Merge für Dependabot-PRs",
+        field: "select",
+        editable: true,
+        options: [
+          { value: "off", label: "Aus" },
+          { value: "patch", label: "Nur Patch-Updates" },
+          { value: "minor", label: "Patch- und Minor-Updates" },
+        ],
+      },
       { key: "module_exclude", label: "Ausgeblendete Module (Kürzel, kommagetrennt)", field: "text", editable: true },
     ],
   },
@@ -91,6 +103,7 @@ export type SettingItem = {
   label: string;
   field: Field;
   editable: boolean;
+  options?: Option[];
   set: boolean;
   updatedAt?: number;
   value?: string; // never for secrets or hidden keys
@@ -110,6 +123,7 @@ export async function loadSettings(): Promise<SettingsView> {
           label: d.label,
           field: d.field,
           editable: !!d.editable,
+          ...(d.options && { options: d.options }),
           set,
           updatedAt,
           ...(!masked && { value: String(getSetting(d.key)) }),

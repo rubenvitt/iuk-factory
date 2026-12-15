@@ -127,6 +127,18 @@ describe("worker routes", () => {
     expect((await report(post(JSON.stringify({ outcome: "pr", summary: "s" })), ctx(second.id))).status).toBe(204);
   });
 
+  it("a review report needs a verdict of merge, hold or adjust", async () => {
+    const j = enqueue("update_review", {});
+    claimNext("dev");
+    const rep = (details?: object) => report(post(JSON.stringify({ outcome: "review", summary: "s", details })), ctx(j.id));
+    expect((await rep()).status).toBe(400);
+    expect((await rep({ body: "b" })).status).toBe(400);
+    expect((await rep({ verdict: "yes" })).status).toBe(400);
+    expect(getJob(j.id)!.summary).toBeNull();
+    expect((await rep({ verdict: "adjust", body: "b" })).status).toBe(204);
+    expect(JSON.parse(getJob(j.id)!.result!)).toEqual({ details: { verdict: "adjust", body: "b" } });
+  });
+
   it("bundle and transcript only for a running job", async () => {
     const j = enqueue("feature", {});
     expect((await bundle(post("B"), ctx(j.id))).status).toBe(409);

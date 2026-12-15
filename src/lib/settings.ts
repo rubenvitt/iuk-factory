@@ -39,6 +39,7 @@ export const SETTINGS = {
   github_install_state: text,
   suite_repo: { secret: false, default: "rubenvitt/iuk-suite" },
   server_repo: { secret: false, default: "rubenvitt/iuk-server" },
+  automerge: { secret: false, default: "minor" },
   module_exclude: { secret: false, default: "alpha,beta,gamma,kioskdemo,mcp,portal" },
   quota_default: { secret: false, default: 2, min: 0, max: 100 },
   quota_global: { secret: false, default: 10, min: 0, max: 1000 },
@@ -102,6 +103,8 @@ function checkText(k: SettingKey, v: string): string {
     if (!v.split("\n").some((l) => l.trim() === ".github/**")) throw new Error("`.github/**` muss geschützt bleiben.");
   } else if (k === "suite_repo" || k === "server_repo") {
     if (!/^[\w.-]+\/[\w.-]+$/.test(v)) throw new Error("Erwartet wird ein Repository im Format owner/name.");
+  } else if (k === "automerge") {
+    if (!["off", "patch", "minor"].includes(v)) throw new Error("Erlaubt sind off, patch und minor.");
   } else if (k.startsWith("prompt_")) {
     if (!v.trim()) throw new Error("Der Prompt darf nicht leer sein.");
   } else if (k === "ntfy_url" && !/^https?:\/\/\S+$/.test(v)) throw new Error("Erwartet wird eine Adresse mit http:// oder https://.");

@@ -61,6 +61,15 @@ describe("settings actions", () => {
     expect(isSet("quota_default").set).toBe(false);
   });
 
+  it("auto-merge takes only off, patch or minor", async () => {
+    expect(getSetting("automerge")).toBe("minor");
+    expect(await saveSettings({ automerge: "major" })).toEqual({ ok: false, error: expect.stringContaining("Auto-Merge") });
+    expect(await saveSettings({ automerge: "patch" })).toEqual({ ok: true });
+    expect(getSetting("automerge")).toBe("patch");
+    const item = (await loadSettings()).groups.flatMap((g) => g.items).find((i) => i.key === "automerge");
+    expect(item?.options?.map((o) => o.label)).toEqual(["Aus", "Nur Patch-Updates", "Patch- und Minor-Updates"]);
+  });
+
   it("refuses non-admins", async () => {
     requireAdmin.mockRejectedValue(new Error("NEXT_HTTP_ERROR_FALLBACK;403"));
     await expect(saveSettings({ quota_default: "3" })).rejects.toThrow();

@@ -11,6 +11,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const body = await req.json().catch(() => null);
   if (!body || typeof body.outcome !== "string" || typeof body.summary !== "string")
     return new Response("outcome und summary erforderlich", { status: 400 });
+  // the verdict gates auto-merge: only the CLI's three values count
+  if (body.outcome === "review" && !["merge", "hold", "adjust"].includes(body.details?.verdict))
+    return new Response("review braucht details.verdict: merge, hold oder adjust", { status: 400 });
   getDb()
     .update(jobs)
     .set({

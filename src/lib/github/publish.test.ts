@@ -388,6 +388,121 @@ describe("finish hooks", () => {
   });
 });
 
+describe("auto-merge after an update review", () => {
+  type FakePr = { state: string; title: string; node_id: string; user: { login: string }; head: { sha: string }; auto_merge: object | null };
+  let pr: FakePr;
+  let reviews: { state: string; body: string }[];
+  let comments: string[];
+  let graphql: string[];
+  let failApprove: boolean;
+
+  beforeEach(() => {
+    setSetting("server_repo", "o/server");
+    pr = { state: "open", title: "build(deps): bump next from 16.4.6 to 16.5.0", node_id: "PR_n1", user: { login: "dependabot[bot]" }, head: { sha: "abc" }, auto_merge: null };
+    [reviews, comments, graphql, failApprove] = [[], [], [], false];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const path = url.replace("https://api.github.com", "");
+      const post = init?.method === "POST";
+      if (path.endsWith("/access_tokens"))
+        return Response.json({ token: "ghs_secret", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
+      if (path === "/graphql") {
+        const { query } = JSON.parse(String(init?.body));
+        graphql.push(query);
+        pr.auto_merge = query.includes("enablePullRequestAutoMerge") ? { merge_method: "merge" } : null;
+        return Response.json({ data: {} });
+      }
+      if (/^\/repos\/o\/\w+\/issues\/12\/comments/.test(path)) {
+        if (post) comments.push(JSON.parse(String(init?.body)).body);
+        return Response.json(post ? { id: 1 } : comments.map((body) => ({ body })), { status: post ? 201 : 200 });
+      }
+      if (/^\/repos\/o\/\w+\/pulls\/12\/reviews/.test(path)) {
+        if (!post) return Response.json(reviews);
+        if (failApprove) return Response.json({ message: "kaputt" }, { status: 422 });
+        const { event, commit_id, body } = JSON.parse(String(init?.body));
+        expect([event, commit_id]).toEqual(["APPROVE", "abc"]);
+        reviews.push({ state: "APPROVED", body });
+        return Response.json({ id: 2 });
+      }
+      if (/^\/repos\/o\/\w+\/pulls\/12$/.test(path)) return Response.json(pr);
+      return new Response("unerwartet", { status: 500 });
+    });
+  });
+
+  async function review(verdict: string, repo = "o/suite") {
+    const job = enqueue("update_review", { repo, number: 12, title: pr.title, url: "u", headSha: "abc" });
+    claimNext("dev");
+    const result = JSON.stringify({ details: { verdict, body: "Details" } });
+    getDb().update(jobs).set({ outcome: "review", summary: "Minor-Update, mergen.", result }).where(eq(jobs.id, job.id)).run();
+    await finish(job.id, { status: "done" });
+    return getJob(job.id)!;
+  }
+  const approvals = () => reviews.length;
+
+  it("enables auto-merge, then approves as the App, when every gate holds", async () => {
+    const job = await review("merge");
+    expect(comments).toHaveLength(1);
+    expect(graphql).toHaveLength(1);
+    expect(graphql[0]).toContain("mergeMethod: MERGE");
+    expect(approvals()).toBe(1);
+    expect(reviews[0].body).toContain(`Job ${job.id}`);
+    expect(job.summary).toBe("Minor-Update, mergen. Auto-Merge aktiviert.");
+  });
+
+  it("auto-merges the server repo too", async () => {
+    expect((await review("merge", "o/server")).summary).toMatch(/Auto-Merge aktiviert/);
+    expect(approvals()).toBe(1);
+  });
+
+  it.each([
+    ["verdict hold", () => {}, "hold", "o/suite", "Minor-Update, mergen."],
+    ["verdict adjust", () => {}, "adjust", "o/suite", "Minor-Update, mergen."],
+    ["setting off", () => setSetting("automerge", "off"), "merge", "o/suite", "Minor-Update, mergen."],
+    ["another repo", () => {}, "merge", "o/other", "Minor-Update, mergen."],
+    ["head SHA moved", () => (pr.head.sha = "def"), "merge", "o/suite", "Kein Auto-Merge: PR hat seit der Prüfung neue Commits."],
+    ["closed PR", () => (pr.state = "closed"), "merge", "o/suite", "Kein Auto-Merge: PR ist nicht mehr offen."],
+    ["major bump", () => (pr.title = "Bump next from 16.4.6 to 17.0.0"), "merge", "o/suite", "Kein Auto-Merge: Major-Update."],
+    ["group title", () => (pr.title = "Bump the npm_and_yarn group across 1 directory with 2 updates"), "merge", "o/suite", "Kein Auto-Merge: Versionssprung nicht erkennbar."],
+    ["minor bump with patch setting", () => setSetting("automerge", "patch"), "merge", "o/suite", "Kein Auto-Merge: Minor-Update, erlaubt sind nur Patch-Updates."],
+    ["author not dependabot", () => (pr.user.login = "mallory"), "merge", "o/suite", "Kein Auto-Merge: PR stammt nicht von Dependabot."],
+  ])("skips on %s", async (_name, arrange, verdict, repo, summary) => {
+    arrange();
+    const job = await review(verdict, repo);
+    expect(comments).toHaveLength(1);
+    expect(graphql).toEqual([]);
+    expect(approvals()).toBe(0);
+    expect(job.summary).toBe(summary.startsWith("Kein") ? `Minor-Update, mergen. ${summary}` : summary);
+  });
+
+  it("a replayed hook neither approves nor enables twice", async () => {
+    const job = await review("merge");
+    getDb().update(jobs).set({ finalized: 0, finishedAt: 0, summary: "Minor-Update, mergen." }).where(eq(jobs.id, job.id)).run();
+    await replayUnfinalized(Date.now());
+    expect([comments.length, graphql.length, approvals()]).toEqual([1, 1, 1]);
+    expect(getJob(job.id)!.summary).toBe("Minor-Update, mergen. Auto-Merge aktiviert.");
+  });
+
+  it("a failed approval disables auto-merge again and leaves the PR for a human", async () => {
+    failApprove = true;
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const job = await review("merge");
+    expect(graphql.map((q) => /(enable|disable)PullRequestAutoMerge/.exec(q)?.[1])).toEqual(["enable", "disable"]);
+    expect(pr.auto_merge).toBeNull();
+    expect(job.summary).toBe("Minor-Update, mergen. Kein Auto-Merge: Fehler bei GitHub, bitte von Hand mergen.");
+    expect(String(err.mock.calls[0][0])).not.toContain("ghs_secret");
+  });
+
+  it("no auto-merge when the comment could not be posted", async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.includes("/comments") ? new Response("weg", { status: 502 }) : base(url, init),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const job = await review("merge");
+    expect([graphql.length, approvals()]).toEqual([0, 0]);
+    expect(job.summary).toBe("Minor-Update, mergen.");
+  });
+});
+
 describe("replay after a web restart", () => {
   // a Tuesday noon: no sweep due
   const NOW = Date.UTC(2026, 11, 15, 12);
