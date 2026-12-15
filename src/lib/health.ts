@@ -6,7 +6,7 @@ import { isSet } from "./settings";
 
 const POLL_STALE_MS = 10 * 60_000;
 // a running ops job does not poll (up to 20 min) but heartbeats every 60 s
-const HEARTBEAT_STALE_MS = 3 * 60_000;
+export const HEARTBEAT_STALE_MS = 3 * 60_000;
 
 // In memory: a restarted web counts as "just polled", so it gets the full window before it reports a missing worker.
 let lastPoll: Record<Role, number> = { ops: Date.now(), dev: Date.now() };

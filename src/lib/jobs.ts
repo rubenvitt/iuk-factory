@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, eq, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { ensureHooksRegistered } from "./hooks";
 import { getDb, newId } from "./db";
 import { jobs, requests } from "./db/schema";
+import { HEARTBEAT_STALE_MS } from "./health";
 
 export type JobRow = typeof jobs.$inferSelect;
 /** A freshly claimed job with the token its agent reports with (only the hash is stored). */
@@ -166,6 +167,13 @@ const UNCLAIMED_MS = 5 * 60_000;
 
 /** Alerts must not wait for a dead ops worker: queued ops jobs older than 5 min fail, their hook escalates. */
 export async function failUnclaimedOps(now = Date.now()): Promise<number> {
+  // a worker busy with a job (heartbeat as in health.ts) is alive; its queue waits
+  const busy = getDb()
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.role, "ops"), eq(jobs.status, "running"), gte(jobs.heartbeatAt, now - HEARTBEAT_STALE_MS)))
+    .get();
+  if (busy) return 0;
   const stale = getDb()
     .update(jobs)
     .set({ status: "failed", outcome: "worker_lost", summary: "Ops-Worker nimmt nicht an", finishedAt: now, finalized: 0 })

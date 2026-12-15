@@ -315,18 +315,39 @@ describe("finish hooks", () => {
   });
 
   it("update_review comments on the PR", async () => {
-    fetchMock.mockImplementation(async (url: string) =>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
       url.endsWith("/access_tokens")
         ? Response.json({ token: "ghs_secret", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 })
-        : Response.json({ id: 1 }, { status: 201 }),
+        : init?.method === "POST" ? Response.json({ id: 1 }, { status: 201 })
+        : Response.json([]),
     );
     const job = enqueue("update_review", { repo: "o/suite", number: 12, title: "Bump x", url: "u", headSha: "abc" });
     claimNext("dev");
     getDb().update(jobs).set({ outcome: "review", summary: "Sieht gut aus", result: JSON.stringify({ details: { body: "Details" } }) }).where(eq(jobs.id, job.id)).run();
     await finish(job.id, { status: "done" });
-    const [url, init] = fetchMock.mock.calls.find(([u]) => String(u).includes("/comments"))!;
+    const [url, init] = fetchMock.mock.calls.find(([u, i]) => String(u).includes("/comments") && i?.method === "POST")!;
     expect(url).toBe("https://api.github.com/repos/o/suite/issues/12/comments");
     expect(JSON.parse(String(init?.body)).body).toMatch(/^Sieht gut aus\n\nDetails/);
+  });
+
+  it("a replayed review hook does not comment twice", async () => {
+    const posted: string[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/access_tokens"))
+        return Response.json({ token: "ghs_secret", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
+      if (init?.method === "POST") {
+        posted.push(JSON.parse(String(init.body)).body);
+        return Response.json({ id: 1 }, { status: 201 });
+      }
+      return Response.json(posted.map((body) => ({ body })));
+    });
+    const job = enqueue("update_review", { repo: "o/suite", number: 12, title: "Bump x", url: "u", headSha: "abc" });
+    claimNext("dev");
+    getDb().update(jobs).set({ outcome: "review", summary: "Sieht gut aus" }).where(eq(jobs.id, job.id)).run();
+    await finish(job.id, { status: "done" });
+    getDb().update(jobs).set({ finalized: 0, finishedAt: 0 }).where(eq(jobs.id, job.id)).run();
+    await replayUnfinalized(Date.now());
+    expect(posted).toHaveLength(1);
   });
 
   it("token patterns are anchored: prose containing the prefixes is no secret", () => {

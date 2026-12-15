@@ -1,7 +1,8 @@
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb, openTestDb, setDbForTests } from "./db";
 import { incidents, jobs } from "./db/schema";
-import { enqueue } from "./jobs";
+import { claimNext, enqueue } from "./jobs";
 import { setSetting } from "./settings";
 import { resetSchedulerForTests, tick } from "./scheduler";
 
@@ -93,6 +94,22 @@ describe("scheduler", () => {
     expect(getDb().select().from(incidents).get()!.status).toBe("escalated");
     expect(ntfy).toHaveBeenCalledOnce();
     expect(ntfy.mock.calls[0][0]).toMatchObject({ title: "iuk-server: Platte voll", body: "Ops-Worker nimmt nicht an" });
+    vi.unstubAllEnvs();
+  });
+
+  it("a busy ops worker (fresh heartbeat) keeps the queue; once it goes silent the queue fails", async () => {
+    vi.stubEnv("FACTORY_NTFY_URL", "https://ntfy.test/t");
+    vi.stubEnv("FACTORY_CLAUDE_OAUTH_TOKEN", "tok");
+    const t = Date.now();
+    getDb().insert(incidents).values({ id: "i1", fingerprint: "f", source: "s", title: "A", createdAt: t, updatedAt: t }).run();
+    const running = enqueue("ops", { incidentId: "i1" }, { incidentId: "i1" });
+    claimNext("ops", t);
+    const waiting = enqueue("ops", { incidentId: "i1" }, { incidentId: "i1" });
+    getDb().update(jobs).set({ heartbeatAt: t + 5 * 60_000 }).where(eq(jobs.id, running.id)).run();
+    await tick(t + 6 * 60_000);
+    expect(getDb().select().from(jobs).where(eq(jobs.id, waiting.id)).get()!.status).toBe("queued");
+    await tick(t + 9 * 60_000);
+    expect(getDb().select().from(jobs).where(eq(jobs.id, waiting.id)).get()).toMatchObject({ status: "failed", summary: "Ops-Worker nimmt nicht an" });
     vi.unstubAllEnvs();
   });
 

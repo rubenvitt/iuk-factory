@@ -240,7 +240,11 @@ export async function onUpdateReviewFinished(job: JobRow): Promise<void> {
     return;
   }
   try {
-    await commentOnPr(jobRepo(job), Number(payloadOf(job).number), `${body}\n\n---\nErstellt von der IUK-Factory (Job ${job.id}).`);
+    const [repo, number] = [jobRepo(job), Number(payloadOf(job).number)];
+    // a replayed hook (web restart) must not comment twice
+    const comments = await gh<{ body?: string }[]>(`/repos/${repo}/issues/${number}/comments?per_page=100`);
+    if (comments.some((c) => c.body?.includes(FOOTER(job.id)))) return;
+    await commentOnPr(repo, number, `${body}\n\n---\n${FOOTER(job.id)}`);
   } catch (e) {
     console.error(`Kommentar für Job ${job.id} fehlgeschlagen: ${redact((e as Error).message)}`);
   }
