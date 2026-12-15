@@ -128,10 +128,10 @@ function scrubRequester(job: JobRow, text: string): string {
   return out;
 }
 
-const SECRET_PATTERNS = [/sk-ant-/, /ghs_/, /ghp_/, /github_pat_/];
+const SECRET_PATTERNS = [/\bsk-ant-[A-Za-z0-9_-]{20,}/, /\bgh[pousr]_[A-Za-z0-9]{36,}\b/, /\bgithub_pat_[A-Za-z0-9_]{22,}\b/];
 
 /** What kind of secret a text holds (never the secret itself), or null. */
-function secretIn(...texts: string[]): string | null {
+export function secretIn(...texts: string[]): string | null {
   const known = [getSetting("claude_oauth_token"), process.env.FACTORY_WORKER_TOKEN_OPS, process.env.FACTORY_WORKER_TOKEN_DEV, process.env.FACTORY_SECRET_KEY];
   for (const text of texts) {
     if (known.some((k) => k && k.length >= 8 && text.includes(k))) return "Token der Factory";

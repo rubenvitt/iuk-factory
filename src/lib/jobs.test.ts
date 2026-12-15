@@ -45,7 +45,7 @@ describe("jobs", () => {
       expect((await finish(j.id, { status: "paused", resumeAt: i * 1000 + 1 }))?.status).toBe("paused");
     }
     claimNext("dev", 5000);
-    expect(await finish(j.id, { status: "paused", resumeAt: 6000 })).toMatchObject({ status: "failed", summary: "Limit-Pause zu oft" });
+    expect(await finish(j.id, { status: "paused", resumeAt: 6000, costUsd: 1.5 })).toMatchObject({ status: "failed", summary: "Limit-Pause zu oft", costUsd: 1.5 });
     expect(getJob(j.id)?.status).toBe("failed");
   });
 

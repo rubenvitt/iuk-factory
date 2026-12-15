@@ -86,10 +86,6 @@ export function heartbeat(id: string, now = Date.now()): void {
   getDb().update(jobs).set({ heartbeatAt: now }).where(eq(jobs.id, id)).run();
 }
 
-export function pause(id: string, resumeAt: number): void {
-  getDb().update(jobs).set({ status: "paused", resumeAt }).where(eq(jobs.id, id)).run();
-}
-
 const runningJob = (id: string) => and(eq(jobs.id, id), eq(jobs.status, "running"));
 
 /** Only a running job can finish; returns null (no hooks) for any other state. */
@@ -97,7 +93,7 @@ export async function finish(id: string, input: FinishInput, now = Date.now()): 
   if (input.status === "paused") {
     if (input.resumeAt === undefined) throw new Error("resumeAt fehlt");
     // a limit that never lifts (or a misdetection) must not park the job forever
-    if ((getJob(id)?.pauseCount ?? 0) >= MAX_PAUSES) return finish(id, { status: "failed", summary: "Limit-Pause zu oft" }, now);
+    if ((getJob(id)?.pauseCount ?? 0) >= MAX_PAUSES) return finish(id, { status: "failed", summary: "Limit-Pause zu oft", costUsd: input.costUsd }, now);
     return (
       getDb()
         .update(jobs)

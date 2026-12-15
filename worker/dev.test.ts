@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -95,6 +95,22 @@ describe("dev role", () => {
     expect(readFileSync(join(repo, ".git", "config"), "utf8")).not.toContain("tok123");
     expect(git(repo, "config", "--get", "remote.origin.url")).toBe("https://github.com/acme/suite.git");
     expect(git(repo, "log", "-1", "--format=%s", "pr")).toBe("Bump");
+  });
+
+  it("runs git lfs pull while the clone token is still configured", async () => {
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    const log = join(root, "lfs.log");
+    writeFileSync(join(bin, "git-lfs"), `#!/bin/sh\ngit config --get remote.origin.url >> "${log}"\n`);
+    chmodSync(join(bin, "git-lfs"), 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      await runDev(job("fixture=ok.jsonl", { cloneToken: "tok123" }), fakeSession().session);
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(readFileSync(log, "utf8")).toContain("tok123");
   });
 
   it("fails without running claude when the clone fails", async () => {

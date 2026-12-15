@@ -10,7 +10,7 @@ import { jobs, requests, users } from "@/lib/db/schema";
 import { claimNext, enqueue, finish, getJob, type JobRow } from "@/lib/jobs";
 import { setSetting } from "@/lib/settings";
 import { resetTokenCache } from "./app";
-import { publishBundle, redact, setRemoteUrlForTests, violations } from "./publish";
+import { publishBundle, redact, secretIn, setRemoteUrlForTests, violations } from "./publish";
 
 // isolated from the developer's git config (signing, hooks)
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
@@ -277,13 +277,19 @@ describe("finish hooks", () => {
     expect(JSON.parse(String(init?.body)).body).toMatch(/^Sieht gut aus\n\nDetails/);
   });
 
+  it("token patterns are anchored: prose containing the prefixes is no secret", () => {
+    expect(secretIn("highs_value laughs_ Dashs_x")).toBeNull();
+    expect(secretIn(`token ghs_${"a1".repeat(18)}`)).not.toBeNull();
+    expect(secretIn("github_pat_11ABCDEFGHIJKLMNOPQRSTUV_xyz")).not.toBeNull();
+  });
+
   it("refuses to publish secrets in title, body or diff", async () => {
     setSetting("claude_oauth_token", "oauth-very-secret-123");
     const cases: [object, (d: string) => void][] = [
-      [{ prTitle: "T", prBody: "Token: sk-ant-oat01-abcdef" }, (d) => writeFileSync(join(d, "a.ts"), "export {};\n")],
-      [{ prTitle: "ghp_abc123", prBody: "B" }, (d) => writeFileSync(join(d, "b.ts"), "export {};\n")],
+      [{ prTitle: "T", prBody: "Token: sk-ant-oat01-abcdefghijklmnopqrstuvwx" }, (d) => writeFileSync(join(d, "a.ts"), "export {};\n")],
+      [{ prTitle: `ghp_${"abc123".repeat(6)}`, prBody: "B" }, (d) => writeFileSync(join(d, "b.ts"), "export {};\n")],
       [{ prTitle: "T", prBody: "B" }, (d) => writeFileSync(join(d, "c.ts"), "const t = 'oauth-very-secret-123';\n")],
-      [{ prTitle: "T", prBody: "B" }, (d) => writeFileSync(join(d, "d.md"), "github_pat_11ABC\n")],
+      [{ prTitle: "T", prBody: "B" }, (d) => writeFileSync(join(d, "d.md"), "github_pat_11ABCDEFGHIJKLMNOPQRSTUV\n")],
     ];
     for (const [details, change] of cases) {
       const job = runningFeatureJob(details);

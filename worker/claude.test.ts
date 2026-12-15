@@ -110,6 +110,9 @@ describe("detectRateLimit", () => {
     // api_error as seen on real error results (there: "no_credential")
     expect(detectRateLimit({ type: "result", is_error: true, api_error: "rate_limit", result: "" }, now)).toEqual({ resetAt: now + 3_600_000 });
     expect(detectRateLimit({ type: "result", is_error: true, api_error: "no_credential", result: "Not logged in" }, now)).toBeNull();
+    // a successful result that merely quotes the limit text or carries api_error is no limit
+    expect(detectRateLimit({ type: "result", is_error: false, result: "You have reached your configured limit" }, now)).toBeNull();
+    expect(detectRateLimit({ type: "result", is_error: false, api_error: "rate_limit", result: "" }, now)).toBeNull();
   });
 
   it("reset times roll to the next day and honour DST", () => {

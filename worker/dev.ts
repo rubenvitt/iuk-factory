@@ -51,8 +51,8 @@ async function prepare(job: Job, workDir: string): Promise<string> {
   const pr = (job.payload as { number?: unknown } | null)?.number;
   if (job.kind === "update_review" && Number.isInteger(pr))
     await sh(repo, "git", "fetch", "-q", "--depth", "50", "origin", `pull/${pr}/head:pr`);
-  await sh(repo, "git", "remote", "set-url", "origin", cloneUrl(name));
   await sh(repo, "git", "lfs", "pull");
+  await sh(repo, "git", "remote", "set-url", "origin", cloneUrl(name));
   await sh(repo, "git", "switch", "-q", "-c", `factory/${job.id}`);
   await sh(repo, "git", "config", "user.name", IDENTITY.GIT_AUTHOR_NAME);
   await sh(repo, "git", "config", "user.email", IDENTITY.GIT_AUTHOR_EMAIL);

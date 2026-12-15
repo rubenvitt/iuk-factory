@@ -89,6 +89,7 @@ export function detectRateLimit(line: object, now = Date.now()): { resetAt: numb
   if (o.type === "system" && o.subtype === "api_retry") {
     if (!(o.error === "rate_limit" || o.error_status === 429) || Number(o.attempt) < MIN_RETRY_ATTEMPT) return null;
   } else if (o.type === "result") {
+    if (o.is_error !== true) return null;
     text = typeof o.result === "string" ? o.result : "";
     if (!LIMIT_TEXT.test(text) && o.api_error !== "rate_limit") return null;
   } else return null;
