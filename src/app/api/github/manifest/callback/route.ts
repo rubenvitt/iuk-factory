@@ -1,5 +1,5 @@
 import { requireAdmin } from "@/auth";
-import { completeManifest, ManifestStateError } from "@/lib/github/manifest";
+import { completeManifest, installUrl, ManifestStateError } from "@/lib/github/manifest";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   if (!code) return new Response("code fehlt", { status: 400 });
   try {
     const slug = await completeManifest(code, q.get("state") ?? "");
-    return Response.redirect(`https://github.com/apps/${encodeURIComponent(slug)}/installations/new`, 302);
+    return Response.redirect(installUrl(slug), 302);
   } catch (e) {
     if (e instanceof ManifestStateError) return new Response(e.message, { status: 400 });
     return new Response((e as Error).message, { status: 502 });

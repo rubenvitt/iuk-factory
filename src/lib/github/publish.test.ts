@@ -4,13 +4,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { getDb, openTestDb, setDbForTests } from "@/lib/db";
 import { jobs, requests, users } from "@/lib/db/schema";
 import { claimNext, enqueue, finish, getJob, type JobRow } from "@/lib/jobs";
 import { setSetting } from "@/lib/settings";
 import { resetTokenCache } from "./app";
-import { branchSlug, publishBundle, redact, setRemoteUrlForTests, violations } from "./publish";
+import { publishBundle, redact, setRemoteUrlForTests, violations } from "./publish";
 
 // isolated from the developer's git config (signing, hooks)
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
@@ -20,7 +20,7 @@ const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.expor
 let tmp: string;
 let remote: string;
 let work: string;
-let fetchMock: ReturnType<typeof vi.fn>;
+let fetchMock: Mock<(url: string, init?: RequestInit) => Promise<Response>>;
 
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "factory-publish-"));
@@ -62,6 +62,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   setDbForTests(undefined);
   setRemoteUrlForTests(undefined);
   vi.unstubAllGlobals();
@@ -72,14 +73,25 @@ afterEach(() => {
 
 /** Commits `change` in the work clone and writes the agent bundle (HEAD minus main) for the job. */
 function makeBundle(jobId: string, change: (dir: string) => void) {
-  git(work, "checkout", "-qb", `agent-${jobId}`, "main");
+  git(work, "checkout", "-qb", `agent-${jobId}`, "refs/heads/main");
+  commit("agent", change);
+  writeJobBundle(jobId);
+}
+
+function commit(message: string, change: (dir: string) => void) {
   change(work);
   git(work, "add", "-A");
-  git(work, "commit", "-qm", "agent");
+  git(work, "commit", "-qm", message);
+}
+
+/** Bundle of HEAD (plus `extraRefs`) on top of main, as the worker uploads it. */
+function writeJobBundle(jobId: string, ...extraRefs: string[]) {
   const file = join(process.env.FACTORY_DATA_DIR!, "bundles", `${jobId}.bundle`);
   mkdirSync(dirname(file), { recursive: true });
-  git(work, "bundle", "create", "-q", file, "HEAD", "^main");
+  git(work, "bundle", "create", "-q", file, "HEAD", ...extraRefs, "^refs/heads/main");
 }
+
+const mirror = () => join(process.env.FACTORY_DATA_DIR!, "repos", "o__suite.git");
 
 function runningFeatureJob(details: object): JobRow {
   const job = enqueue("feature", { requestId: "r1" }, { requestId: "r1" });
@@ -104,20 +116,18 @@ describe("violations", () => {
       ".npmrc",
     ]);
   });
+  it("ignores case (fail-closed)", () => {
+    const globs = ["**/*retention*", "Dockerfile"];
+    expect(violations(["migrations/0070_Einsatz_RETENTION.sql", "DOCKERFILE", "src/ok.ts"], globs)).toEqual([
+      "migrations/0070_Einsatz_RETENTION.sql",
+      "DOCKERFILE",
+    ]);
+  });
 });
 
 describe("redact", () => {
   it("hides tokens in git urls", () => {
     expect(redact("fatal: https://x-access-token:ghs_abc@github.com/o/r.git")).toBe("fatal: https://x-access-token:***@github.com/o/r.git");
-  });
-});
-
-describe("branchSlug", () => {
-  it("is lowercase ascii from the request title, max 40", () => {
-    const job = runningFeatureJob({});
-    expect(branchSlug(job)).toBe("filter-fur-gerateliste");
-    getDb().update(requests).set({ title: "Ä".repeat(10) + " " + "x".repeat(60) }).run();
-    expect(branchSlug(job)).toBe("aaaaaaaaaa-" + "x".repeat(29));
   });
 });
 
@@ -137,23 +147,61 @@ describe("publishBundle", () => {
     expect(remoteBranches()).toBe("");
   });
 
-  it("publish pushes branch and opens PR", async () => {
-    const job = runningFeatureJob({ prTitle: "Filter für Erika Mustermann", prBody: "Fragen an erika@example.org. Wunsch: geheimer Wunschtext" });
+  it("a tag named main in the bundle cannot hide a protected change", async () => {
+    const job = runningFeatureJob({ prTitle: "T", prBody: "B" });
+    git(work, "checkout", "-qb", "agent", "refs/heads/main");
+    commit("ci", (d) => writeFileSync(join(d, ".github/workflows/ci.yml"), "on: [push]\n"));
+    git(work, "tag", "-a", "main", "-m", "falle");
+    commit("feature", (d) => writeFileSync(join(d, "feature.ts"), "export {};\n"));
+    writeJobBundle(job.id, "refs/tags/main");
+    expect(await publishBundle(job)).toEqual({ rejected: [".github/workflows/ci.yml"] });
+    expect(git(mirror(), "for-each-ref", "--format=%(refname)", "refs/tags")).toBe("");
+    expect(remoteBranches()).toBe("");
+  });
+
+  it("main moving on after the agent's clone is not reverted", async () => {
+    const job = runningFeatureJob({ prTitle: "T", prBody: "B" });
+    const oldMain = git(work, "rev-parse", "refs/heads/main");
     makeBundle(job.id, (d) => writeFileSync(join(d, "feature.ts"), "export {};\n"));
+    git(work, "checkout", "-q", "refs/heads/main");
+    commit("neu auf main", (d) => writeFileSync(join(d, "README.md"), "neu\n"));
+    git(work, "push", "-q", remote, "main");
+    expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7" });
+    const tip = `refs/heads/factory/${job.id}`;
+    expect(git(remote, "rev-parse", `${tip}^`)).toBe(oldMain);
+    expect(git(remote, "diff", "--name-only", `${tip}^`, tip)).toBe("feature.ts");
+  });
+
+  it("publish pushes branch and opens PR", async () => {
+    const job = runningFeatureJob({
+      prTitle: "Filter für Erika",
+      prBody: "Danke, Mustermann! Kontakt: erika@example.org bzw. ERIKA. Gilt auch in Amerika. Wunsch: geheimer Wunschtext",
+    });
+    git(work, "checkout", "-qb", "agent", "refs/heads/main");
+    commit("Erika Mustermann wollte das", (d) => writeFileSync(join(d, "feature.ts"), "export {};\n"));
+    commit("zweiter Schritt", (d) => writeFileSync(join(d, "feature.ts"), "export const x = 1;\n"));
+    writeJobBundle(job.id);
     expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7" });
 
-    const branch = `factory/${job.id}-filter-fur-gerateliste`;
+    const branch = `factory/${job.id}`;
     expect(remoteBranches()).toBe(`refs/heads/${branch}`);
-    expect(git(remote, "rev-parse", "main")).toBe(git(work, "rev-parse", "main"));
+    expect(git(remote, "rev-parse", "main")).toBe(git(work, "rev-parse", "refs/heads/main"));
+    // one squashed commit by the factory, none of the agent's commits or messages
+    const range = `refs/heads/main..refs/heads/${branch}`;
+    expect(git(remote, "log", "--format=%an|%ae|%cn|%ce", range)).toBe("IUK-Factory|factory@iuk-ue.de|IUK-Factory|factory@iuk-ue.de");
+    const message = git(remote, "log", "--format=%B", range);
+    expect(message).toBe(`Filter für [entfernt]\n\nErstellt von der IUK-Factory (Job ${job.id}).`);
+    expect(git(remote, "show", `refs/heads/${branch}:feature.ts`)).toBe("export const x = 1;");
 
     const [, init] = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/pulls"))!;
-    const pr = JSON.parse(init.body);
+    const pr = JSON.parse(String(init?.body));
     expect(pr).toMatchObject({ head: branch, base: "main", draft: false });
     expect(pr.body).toContain(`\n\n---\nErstellt von der IUK-Factory (Job ${job.id}).`);
     for (const text of [pr.title, pr.body]) {
-      expect(text).not.toMatch(/erika|mustermann/i);
+      expect(text).not.toMatch(/(?<!am)erika|mustermann|example\.org/i);
       expect(text).not.toContain("geheimer Wunschtext");
     }
+    expect(pr.body).toContain("Amerika");
   });
 });
 
@@ -190,6 +238,23 @@ describe("finish hooks", () => {
     expect(remoteBranches()).toBe("");
   });
 
+  it("publish failure refunds with a generic reason and keeps details on the job", async () => {
+    const job = runningFeatureJob({ prTitle: "T", prBody: "B" });
+    makeBundle(job.id, (d) => writeFileSync(join(d, "feature.ts"), "export {};\n"));
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.endsWith("/pulls") ? Response.json({ message: "kaputt" }, { status: 422 }) : base(url, init),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await finish(job.id, { status: "done" });
+    expect(getJob(job.id)).toMatchObject({ outcome: "publish_failed", summary: "PR konnte nicht erstellt werden: GitHub 422: kaputt" });
+    expect(getDb().select().from(requests).where(eq(requests.id, "r1")).get()).toMatchObject({
+      status: "failed",
+      refunded: 1,
+      reason: "Veröffentlichung fehlgeschlagen.",
+    });
+  });
+
   it("outcome pr without bundle becomes infeasible", async () => {
     const job = runningFeatureJob({ prTitle: "T", prBody: "B" });
     await finish(job.id, { status: "done" });
@@ -209,6 +274,6 @@ describe("finish hooks", () => {
     await finish(job.id, { status: "done" });
     const [url, init] = fetchMock.mock.calls.find(([u]) => String(u).includes("/comments"))!;
     expect(url).toBe("https://api.github.com/repos/o/suite/issues/12/comments");
-    expect(JSON.parse(init.body).body).toMatch(/^Sieht gut aus\n\nDetails/);
+    expect(JSON.parse(String(init?.body)).body).toMatch(/^Sieht gut aus\n\nDetails/);
   });
 });

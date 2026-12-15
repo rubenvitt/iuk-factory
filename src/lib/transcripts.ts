@@ -1,5 +1,5 @@
 import { appendFileSync, createWriteStream, mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export function dataDir(): string {
   return process.env.FACTORY_DATA_DIR ?? "/data/factory";
@@ -26,7 +26,8 @@ export const maxBundleBytes = () => Number(process.env.FACTORY_MAX_BUNDLE_BYTES 
 
 /** Streams to disk counting bytes; returns false (and removes the partial file) when `max` is exceeded. */
 export async function writeBundle(jobId: string, body: ReadableStream<Uint8Array> | null, max: number): Promise<boolean> {
-  const file = fileIn("bundles", `${jobId}.bundle`);
+  const file = bundlePath(jobId);
+  mkdirSync(dirname(file), { recursive: true });
   const out = createWriteStream(file);
   let size = 0;
   try {

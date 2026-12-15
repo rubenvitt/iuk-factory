@@ -23,9 +23,10 @@ export function setRemoteUrlForTests(fn: ((repo: string, token: string) => strin
   remoteUrl = fn ?? ((repo, token) => `https://x-access-token:${token}@github.com/${repo}.git`);
 }
 
-async function git(cwd: string, ...args: string[]): Promise<string> {
+async function gitWith(extraEnv: Record<string, string>, cwd: string, ...args: string[]): Promise<string> {
   try {
-    const { stdout } = await run("git", args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, maxBuffer: 64 << 20 });
+    const env = { ...process.env, ...extraEnv, GIT_TERMINAL_PROMPT: "0" };
+    const { stdout } = await run("git", args, { cwd, env, maxBuffer: 64 << 20 });
     return stdout;
   } catch (e) {
     // fresh error without `cause`: the original carries the full argv, token included
@@ -33,6 +34,8 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
     throw new Error(redact(`git ${args[0]} fehlgeschlagen: ${(err.stderr || err.message || "").trim()}`));
   }
 }
+
+const git = (cwd: string, ...args: string[]) => gitWith({}, cwd, ...args);
 
 const payloadOf = (job: JobRow) => JSON.parse(job.payload || "{}") as Record<string, unknown>;
 const resultOf = (job: JobRow) => JSON.parse(job.result ?? "{}") as Record<string, unknown> & { details?: Record<string, unknown> };
@@ -48,29 +51,15 @@ export function jobRepo(job: JobRow): string {
   return repo;
 }
 
-export function slugify(text: string): string {
-  return text
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/, "");
-}
-
-/** Branch suffix; the pushed branch is `factory/<jobId>-<slug>`. Shared with renderJob so worker and push agree. */
-export function branchSlug(job: JobRow): string {
-  if (job.kind === "update_sweep") return "update-sweep";
-  if (job.kind === "update_review") return `review-${Number(payloadOf(job).number) || 0}`;
-  return slugify(requestOf(job)?.title ?? "") || "wunsch";
-}
-
+const lower = (s: string) => s.toLowerCase();
 // matchesGlob's `*`/`**` skip dot segments; the undotted second try reaches them, the plain first try keeps brace globs working.
 const undot = (s: string) => s.split("/").map((seg) => (seg.startsWith(".") ? `\u0001${seg.slice(1)}` : seg)).join("/");
 
+/** Fail-closed: case-insensitive, and dot files count like any other file. */
 export function violations(paths: string[], globs: string[]): string[] {
-  return paths.filter((p) => globs.some((g) => matchesGlob(p, g) || matchesGlob(undot(p), undot(g))));
+  return paths.filter((p) =>
+    globs.some((g) => matchesGlob(lower(p), lower(g)) || matchesGlob(undot(lower(p)), undot(lower(g)))),
+  );
 }
 
 const protectedGlobs = () => getSetting("protected_paths").split("\n").map((l) => l.trim()).filter(Boolean);
@@ -79,51 +68,81 @@ function mirrorDir(repo: string): string {
   return join(dataDir(), "repos", `${repo.replace("/", "__")}.git`);
 }
 
+/** The mirror holds only `refs/heads/main` and `refs/factory/*`; anything else (tags above all) could shadow `main`. */
+async function pruneRefs(dir: string): Promise<void> {
+  const refs = (await git(dir, "for-each-ref", "--format=%(refname)")).split("\n").filter(Boolean);
+  for (const ref of refs) if (ref !== "refs/heads/main" && !ref.startsWith("refs/factory/")) await git(dir, "update-ref", "-d", ref);
+}
+
+const FACTORY_IDENTITY = {
+  GIT_AUTHOR_NAME: "IUK-Factory",
+  GIT_AUTHOR_EMAIL: "factory@iuk-ue.de",
+  GIT_COMMITTER_NAME: "IUK-Factory",
+  GIT_COMMITTER_EMAIL: "factory@iuk-ue.de",
+};
+
 /**
- * Imports the job's bundle into a local mirror of `repo` as `refs/factory/<jobId>` and lists every path it
- * changes against the merge base with main (renames listed as delete + add, so both sides are checked).
+ * Imports the bundle's HEAD into the mirror (never its tags or other refs) and squashes it into one commit by the
+ * factory identity on top of its merge base with the real `refs/heads/main`. The agent's own commits, messages and
+ * authors never leave the server. `paths` is the squashed commit's tree diff (renames as delete + add).
  */
-export async function changedPaths(bundle: string, repo: string): Promise<string[]> {
+async function squashBundle(bundle: string, repo: string, message: string): Promise<{ dir: string; commit: string; paths: string[] }> {
   const jobId = basename(bundle, ".bundle");
+  const ref = `refs/factory/${jobId}`;
   const dir = mirrorDir(repo);
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true });
     await git(dir, "init", "-q", "--bare");
   }
+  await pruneRefs(dir);
   // token only on the command line, never written to the mirror's config
-  await git(dir, "fetch", "-q", remoteUrl(repo, await cloneTokenFor(repo)), "+refs/heads/main:refs/heads/main");
-  await git(dir, "fetch", "-q", bundle, `+HEAD:refs/factory/${jobId}`);
-  const base = (await git(dir, "merge-base", "main", `refs/factory/${jobId}`)).trim();
-  const out = await git(dir, "diff", "--name-only", "--no-renames", "-z", base, `refs/factory/${jobId}`);
-  return out.split("\0").filter(Boolean);
+  await git(dir, "fetch", "-q", "--no-tags", remoteUrl(repo, await cloneTokenFor(repo)), "+refs/heads/main:refs/heads/main");
+  await git(dir, "fetch", "-q", "--no-tags", bundle, `+HEAD:${ref}`);
+  await pruneRefs(dir);
+  const base = (await git(dir, "merge-base", "refs/heads/main", ref)).trim();
+  const commit = (
+    await gitWith(FACTORY_IDENTITY, dir, "commit-tree", "--no-gpg-sign", `${ref}^{tree}`, "-p", base, "-m", message)
+  ).trim();
+  const out = await git(dir, "diff", "--name-only", "--no-renames", "-z", base, commit);
+  return { dir, commit, paths: out.split("\0").filter(Boolean) };
+}
+
+/** Paths the job's PR would change, i.e. the squashed bundle against its merge base with main. */
+export async function changedPaths(bundle: string, repo: string): Promise<string[]> {
+  return (await squashBundle(bundle, repo, "Prüfung")).paths;
 }
 
 function scrubRequester(job: JobRow, text: string): string {
   const req = requestOf(job);
   const user = req && getDb().select().from(users).where(eq(users.id, req.userId)).get();
-  if (!user) return text;
+  if (!req || !user) return text;
   const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const words = [req.description, user.email, user.name].filter((w) => w && w.length >= 3);
-  return words.reduce((t, w) => t.replace(new RegExp(escape(w), "gi"), "[entfernt]"), text);
+  const exact = (t: string, w: string) => t.replace(new RegExp(escape(w), "gi"), "[entfernt]");
+  const word = (t: string, w: string) => t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escape(w)}(?![\\p{L}\\p{N}])`, "giu"), "[entfernt]");
+  let out = req.description.length >= 3 ? exact(text, req.description) : text;
+  for (const w of [user.email, user.email.split("@")[0], ...user.name.split(/\s+/)]) if (w.length >= 3) out = word(out, w);
+  return out;
 }
 
-/** Checks the job's bundle against the protected paths, pushes it as `factory/<jobId>-<slug>` and opens a PR. */
+const FOOTER = (jobId: string) => `Erstellt von der IUK-Factory (Job ${jobId}).`;
+
+/** Squashes the job's bundle, checks it against the protected paths, pushes it as `factory/<jobId>` and opens a PR. */
 export async function publishBundle(job: JobRow): Promise<{ prUrl: string } | { rejected: string[] }> {
   const repo = jobRepo(job);
-  const branch = `factory/${job.id}-${branchSlug(job)}`;
-  if (["main", "master"].includes(branch)) throw new Error(`Push auf ${branch} verweigert`);
+  const branch = `factory/${job.id}`;
+  if (!/^factory\/[A-Za-z0-9_-]+$/.test(branch)) throw new Error(`Ungültiger Branchname: ${branch}`);
 
-  const paths = await changedPaths(bundlePath(job.id), repo);
+  const details = resultOf(job).details ?? {};
+  const title = scrubRequester(job, String(details.prTitle || job.summary || "Änderung der IUK-Factory"));
+  const body = `${scrubRequester(job, String(details.prBody ?? ""))}\n\n---\n${FOOTER(job.id)}`;
+
+  const { dir, commit, paths } = await squashBundle(bundlePath(job.id), repo, `${title}\n\n${FOOTER(job.id)}`);
   if (!paths.length) throw new NoChangesError();
   const rejected = violations(paths, protectedGlobs());
   if (rejected.length) return { rejected };
 
   const pushToken = await installationToken({ repo, permissions: { contents: "write" } });
-  await git(mirrorDir(repo), "push", "-q", remoteUrl(repo, pushToken), `refs/factory/${job.id}:refs/heads/${branch}`);
-
-  const details = resultOf(job).details ?? {};
-  const title = scrubRequester(job, String(details.prTitle || job.summary || "Änderung der IUK-Factory"));
-  const body = `${scrubRequester(job, String(details.prBody ?? ""))}\n\n---\nErstellt von der IUK-Factory (Job ${job.id}).`;
+  await git(dir, "push", "-q", remoteUrl(repo, pushToken), `${commit}:refs/heads/${branch}`);
   const pr = await gh<{ html_url: string }>(`/repos/${repo}/pulls`, {
     method: "POST",
     body: JSON.stringify({ title, body, head: branch, base: "main", draft: false }),
@@ -154,7 +173,7 @@ export async function onDevJobFinished(job: JobRow): Promise<void> {
     }
     const msg = redact((e as Error).message);
     console.error(`PR für Job ${job.id} fehlgeschlagen: ${msg}`);
-    job.outcome = "error";
+    job.outcome = "publish_failed";
     job.summary = `PR konnte nicht erstellt werden: ${msg}`;
   }
 }

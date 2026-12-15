@@ -58,6 +58,7 @@ export async function onFeatureFinished(job: JobRow): Promise<void> {
     const why =
       job.outcome === "rejected_paths" ? "Die Änderung betraf geschützte Bereiche und wurde verworfen."
       : job.outcome === "worker_lost" ? "Der Worker ist ausgefallen."
+      : job.outcome === "publish_failed" ? "Veröffentlichung fehlgeschlagen."
       : job.summary ?? "Die Umsetzung ist fehlgeschlagen.";
     refund(job.requestId, why);
   }

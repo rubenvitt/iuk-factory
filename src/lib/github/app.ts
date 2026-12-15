@@ -59,11 +59,20 @@ export function cloneTokenFor(repo: string): Promise<string> {
   return installationToken({ repo, permissions: { contents: "read" } });
 }
 
-/** GitHub REST call with the installation token; throws `GitHub <status>: <message>` on failure. */
-export async function gh<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * GitHub REST call; for `/repos/<owner>/<name>/…` paths the token is narrowed to that repo and `permissions`
+ * (default: pull requests and issues, no contents). Throws `GitHub <status>: <message>` on failure.
+ */
+export async function gh<T = unknown>(
+  path: string,
+  init: RequestInit = {},
+  permissions: Record<string, string> = { pull_requests: "write", issues: "write" },
+): Promise<T> {
+  const repo = /^\/repos\/([^/]+\/[^/]+)\//.exec(path)?.[1];
+  const token = await installationToken(repo ? { repo, permissions } : {});
   const res = await fetch(`${API}${path}`, {
     ...init,
-    headers: { ...HEADERS, Authorization: `Bearer ${await installationToken()}`, "Content-Type": "application/json", ...init.headers },
+    headers: { ...HEADERS, Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...init.headers },
   });
   if (!res.ok) throw await failure(res);
   return (res.status === 204 ? null : await res.json()) as T;

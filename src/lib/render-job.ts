@@ -1,5 +1,5 @@
 import { cloneTokenFor, isInstalled } from "./github/app";
-import { branchSlug, jobRepo } from "./github/publish";
+import { jobRepo } from "./github/publish";
 import { getSetting } from "./settings";
 import type { JobRow } from "./jobs";
 import { roleOf } from "./jobs";
@@ -12,15 +12,13 @@ export type RenderedJob = {
   claude: { oauthToken: string; maxTurns: number; timeoutMin: number; settings: object };
   cloneToken?: string;
   repo?: string;
-  branchSlug?: string;
 };
 
 export async function renderJob(job: JobRow): Promise<RenderedJob> {
   const role = roleOf(job.kind);
-  const target: Pick<RenderedJob, "repo" | "branchSlug" | "cloneToken"> = {};
+  const target: Pick<RenderedJob, "repo" | "cloneToken"> = {};
   if (role === "dev") {
     target.repo = jobRepo(job);
-    target.branchSlug = branchSlug(job);
     // public repos clone anonymously; the private server repo gets a read-only token for this repo only
     if (target.repo === getSetting("server_repo") && isInstalled()) target.cloneToken = await cloneTokenFor(target.repo);
   }

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openTestDb, setDbForTests } from "@/lib/db";
 import { getSetting, setSetting } from "@/lib/settings";
 import { appJwt, installationToken, resetTokenCache } from "./app";
-import { buildManifest, startManifestFlow } from "./manifest";
+import { buildManifest, installUrl, startManifestFlow } from "./manifest";
 
 vi.mock("@/auth", () => ({ requireAdmin: vi.fn().mockResolvedValue({ user: { id: "admin" }, role: "admin" }) }));
 
@@ -93,7 +93,9 @@ describe("manifest", () => {
     const { GET } = await import("@/app/api/github/manifest/callback/route");
     const res = await GET(new Request(`https://factory.example/api/github/manifest/callback?code=abc&state=${state}`));
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://github.com/apps/iuk-factory-abcd/installations/new");
+    const location = new URL(res.headers.get("location")!);
+    expect(`${location.origin}${location.pathname}`).toBe("https://github.com/apps/iuk-factory-abcd/installations/new");
+    expect(location.searchParams.get("state")).toBe(getSetting("github_install_state"));
     expect(fetchMock.mock.calls[0][0]).toBe("https://api.github.com/app-manifests/abc/conversions");
     expect(getSetting("github_app_id")).toBe("123");
     expect(getSetting("github_app_private_key")).toBe("PEM");
@@ -101,12 +103,30 @@ describe("manifest", () => {
     expect(getSetting("github_manifest_state")).toBe("");
   });
 
-  it("install callback stores the installation id", async () => {
+  it("install callback stores the installation id once per state", async () => {
+    const state = new URL(installUrl("iuk-factory-abcd")).searchParams.get("state");
     const { GET } = await import("@/app/api/github/install/callback/route");
-    const res = await GET(new Request("https://intern:3000/api/github/install/callback?installation_id=555&setup_action=install"));
+    const url = (id: string, st: string | null) => `https://intern:3000/api/github/install/callback?installation_id=${id}&setup_action=install&state=${st}`;
+    expect((await GET(new Request(url("5x", state)))).status).toBe(400);
+    expect((await GET(new Request(url("555", "falsch")))).status).toBe(400);
+    expect(getSetting("github_installation_id")).toBe("99");
+    const res = await GET(new Request(url("555", state)));
     expect(res.headers.get("location")).toBe("https://factory.example/admin/einstellungen");
     expect(getSetting("github_installation_id")).toBe("555");
-    const bad = await GET(new Request("https://intern:3000/api/github/install/callback?installation_id=5x"));
-    expect(bad.status).toBe(400);
+    expect((await GET(new Request(url("777", state)))).status).toBe(400);
+    expect(getSetting("github_installation_id")).toBe("555");
+  });
+
+  it("gh narrows the token to the repo of the path", async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url.endsWith("/access_tokens")
+        ? Response.json({ token: "ghs_x", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 })
+        : Response.json({}, { status: 201 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { commentOnPr } = await import("./app");
+    await commentOnPr("o/r", 3, "Hallo");
+    const tokenCall = fetchMock.mock.calls.find(([u]) => u.endsWith("/access_tokens")) as unknown as [string, RequestInit];
+    expect(JSON.parse(String(tokenCall[1].body))).toEqual({ repositories: ["r"], permissions: { pull_requests: "write", issues: "write" } });
   });
 });

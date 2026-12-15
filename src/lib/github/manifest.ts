@@ -24,20 +24,37 @@ function baseUrl(): string {
   return url.replace(/\/+$/, "");
 }
 
+type StateKey = "github_manifest_state" | "github_install_state";
+
+function newState(key: StateKey): string {
+  const state = randomBytes(16).toString("hex");
+  setSetting(key, state);
+  return state;
+}
+
+/** Single use: a matching state is cleared, so a replayed callback fails. */
+export function consumeState(key: StateKey, given: string): boolean {
+  const expected = Buffer.from(getSetting(key));
+  const g = Buffer.from(given);
+  if (!expected.length || expected.length !== g.length || !timingSafeEqual(expected, g)) return false;
+  setSetting(key, "");
+  return true;
+}
+
 /** Form target and manifest for the admin page; the state is stored and checked once by the callback. */
 export function startManifestFlow(): { action: string; manifest: string } {
-  const state = randomBytes(16).toString("hex");
-  setSetting("github_manifest_state", state);
+  const state = newState("github_manifest_state");
   return { action: `https://github.com/settings/apps/new?state=${state}`, manifest: JSON.stringify(buildManifest(baseUrl())) };
+}
+
+/** Installation link; GitHub hands `state` on to the setup_url (install callback), which consumes it. */
+export function installUrl(slug: string): string {
+  return `https://github.com/apps/${encodeURIComponent(slug)}/installations/new?state=${newState("github_install_state")}`;
 }
 
 /** Verifies the state, converts the manifest code into app credentials and stores them; returns the app slug. */
 export async function completeManifest(code: string, state: string): Promise<string> {
-  const expected = Buffer.from(getSetting("github_manifest_state"));
-  const given = Buffer.from(state);
-  if (!expected.length || expected.length !== given.length || !timingSafeEqual(expected, given))
-    throw new ManifestStateError("Ungültiger oder abgelaufener state");
-  setSetting("github_manifest_state", "");
+  if (!consumeState("github_manifest_state", state)) throw new ManifestStateError("Ungültiger oder abgelaufener state");
 
   const res = await fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
     method: "POST",
