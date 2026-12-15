@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Alert, Button, Form, Input, Select } from "antd";
+import { Illustration } from "@/app/_ui/Illustration";
 import { submitWish } from "../actions";
 
 type Values = { title: string; description: string; module: string };
@@ -31,8 +32,16 @@ export function WunschFormular({ modules, disabled }: { modules: { key: string; 
 
   return (
     <Form form={form} layout="vertical" onFinish={onFinish} disabled={disabled}>
-      {done && <Alert type="success" message="Wunsch eingereicht." style={{ marginBottom: 16 }} />}
-      {error && <Alert type="error" message={error} style={{ marginBottom: 16 }} />}
+      {done && (
+        <div className="wish-sent fade-in" role="status">
+          <Illustration name="sent" size={64} />
+          <div>
+            <strong>Wunsch eingereicht.</strong>
+            <p>Du findest ihn unten in deiner Liste und siehst dort, wie weit er ist.</p>
+          </div>
+        </div>
+      )}
+      {error && <Alert type="error" title={error} style={{ marginBottom: 16 }} />}
       <Form.Item name="title" label="Titel" rules={[{ required: true, min: 5, max: 120 }]}>
         <Input />
       </Form.Item>
@@ -40,7 +49,12 @@ export function WunschFormular({ modules, disabled }: { modules: { key: string; 
         <Input.TextArea rows={6} showCount maxLength={4000} />
       </Form.Item>
       <Form.Item name="module" label="Modul" rules={[{ required: true }]}>
-        <Select options={modules.map((m) => ({ value: m.key, label: m.title }))} />
+        <Select
+          showSearch={{ optionFilterProp: "label" }}
+          allowClear
+          placeholder="Modul suchen …"
+          options={modules.map((m) => ({ value: m.key, label: m.title }))}
+        />
       </Form.Item>
       <Button type="primary" htmlType="submit" loading={busy} disabled={disabled}>
         Wunsch einreichen

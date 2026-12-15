@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Card, Descriptions, Tag } from "antd";
+import { Card, Descriptions } from "antd";
+import { StatusBadge } from "@/app/_ui/StatusBadge";
 import { fmt, JOB_STATUS, KIND_LABEL } from "../../../_ui/labels";
 
 type Props = {
@@ -36,7 +37,7 @@ export function JobDetail({ job, incident, requestTitle }: Props) {
         column={{ xs: 1, md: 2 }}
         items={[
           { key: "kind", label: "Art", children: KIND_LABEL[job.kind] ?? job.kind },
-          { key: "status", label: "Status", children: <Tag color={JOB_STATUS[job.status]?.color}>{JOB_STATUS[job.status]?.label ?? job.status}</Tag> },
+          { key: "status", label: "Status", children: <StatusBadge labels={JOB_STATUS} value={job.status} /> },
           { key: "outcome", label: "Ergebnis", children: job.outcome ?? "–" },
           { key: "role", label: "Worker", children: job.role },
           { key: "created", label: "Erstellt", children: fmt(job.createdAt) },

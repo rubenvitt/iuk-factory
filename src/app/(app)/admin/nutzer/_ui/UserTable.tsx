@@ -38,7 +38,8 @@ export function UserTable({ rows, selfId }: { rows: UserRow[]; selfId: string })
       {error && <Alert type="error" title={error} style={{ marginBottom: 16 }} />}
       <Table
         rowKey="id"
-        size="small"
+        size="middle"
+        scroll={{ x: 860 }}
         dataSource={rows}
         pagination={false}
         locale={{ emptyText: "Noch niemand angemeldet." }}

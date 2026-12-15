@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Popconfirm, Table, Tag } from "antd";
+import { StatusBadge } from "@/app/_ui/StatusBadge";
 import { REQUEST_STATUS } from "@/lib/labels";
 import { fmt } from "../../_ui/labels";
 import { cancelWish } from "../actions";
@@ -42,7 +43,8 @@ export function WishTable({ rows }: { rows: AdminWishRow[] }) {
       {error && <Alert type="error" title={error} style={{ marginBottom: 16 }} />}
       <Table
         rowKey="id"
-        size="small"
+        size="middle"
+        scroll={{ x: 900 }}
         dataSource={rows}
         pagination={{ pageSize: 50 }}
         locale={{ emptyText: "Keine Wünsche." }}
@@ -58,8 +60,8 @@ export function WishTable({ rows }: { rows: AdminWishRow[] }) {
             onFilter: (v, r) => r.status === v,
             render: (s: string, r) => (
               <>
-                <Tag color={REQUEST_STATUS[s]?.color}>{REQUEST_STATUS[s]?.label ?? s}</Tag>
-                {r.refunded ? <Tag>erstattet</Tag> : null}
+                <StatusBadge labels={REQUEST_STATUS} value={s} />
+                {r.refunded ? <Tag style={{ marginLeft: 8 }}>erstattet</Tag> : null}
               </>
             ),
           },

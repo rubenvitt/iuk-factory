@@ -2,6 +2,8 @@ import { count, desc, inArray } from "drizzle-orm";
 import { requireAdmin } from "@/auth";
 import { getDb } from "@/lib/db";
 import { alerts, incidents, jobs } from "@/lib/db/schema";
+import { EmptyState } from "@/app/_ui/EmptyState";
+import { PageHeader } from "@/app/_ui/PageHeader";
 import { IncidentTable } from "./_ui/IncidentTable";
 
 export const dynamic = "force-dynamic";
@@ -37,10 +39,15 @@ function loadIncidents() {
 
 export default async function IncidentsPage() {
   await requireAdmin();
+  const rows = loadIncidents();
   return (
     <>
-      <h2>Vorfälle</h2>
-      <IncidentTable rows={loadIncidents()} />
+      <PageHeader title="Vorfälle" description="Meldungen vom Server, zu Vorfällen zusammengefasst." />
+      {rows.length === 0 ? (
+        <EmptyState illustration="calm" title="Alles ruhig." text="Der Server hat nichts gemeldet. Neue Meldungen erscheinen hier." />
+      ) : (
+        <IncidentTable rows={rows} />
+      )}
     </>
   );
 }

@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { quotaFor } from "@/lib/quota";
 import { getSetting } from "@/lib/settings";
+import { PageHeader } from "@/app/_ui/PageHeader";
 import { UserTable } from "./_ui/UserTable";
 
 export const dynamic = "force-dynamic";
@@ -34,8 +35,10 @@ export default async function UsersPage() {
   const { user } = await requireAdmin();
   return (
     <>
-      <h2>Nutzer</h2>
-      <p>Standard-Kontingent: {getSetting("quota_default")} Wünsche je Woche. Ein leeres Feld heißt: Standard.</p>
+      <PageHeader
+        title="Nutzer"
+        description={`Wer sich angemeldet hat. Standard-Kontingent: ${getSetting("quota_default")} Wünsche je Woche, ein leeres Feld heißt Standard.`}
+      />
       <UserTable rows={loadUsers()} selfId={user.id} />
     </>
   );

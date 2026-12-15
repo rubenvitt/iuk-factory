@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Table, Tag } from "antd";
+import { Table } from "antd";
+import { StatusBadge } from "@/app/_ui/StatusBadge";
 import { fmt, JOB_STATUS, KIND_LABEL } from "../../_ui/labels";
 
 export type JobListRow = {
@@ -18,7 +19,8 @@ export function JobTable({ rows, pagination = true }: { rows: JobListRow[]; pagi
   return (
     <Table
       rowKey="id"
-      size="small"
+      size="middle"
+      scroll={{ x: 800 }}
       dataSource={rows}
       pagination={pagination ? { pageSize: 50 } : false}
       locale={{ emptyText: "Keine Jobs." }}
@@ -36,7 +38,7 @@ export function JobTable({ rows, pagination = true }: { rows: JobListRow[]; pagi
           dataIndex: "status",
           filters: Object.entries(JOB_STATUS).map(([value, s]) => ({ value, text: s.label })),
           onFilter: (v, r) => r.status === v,
-          render: (s: string) => <Tag color={JOB_STATUS[s]?.color}>{JOB_STATUS[s]?.label ?? s}</Tag>,
+          render: (s: string) => <StatusBadge labels={JOB_STATUS} value={s} />,
         },
         { title: "Ergebnis", dataIndex: "outcome" },
         { title: "Zusammenfassung", dataIndex: "summary", ellipsis: true },

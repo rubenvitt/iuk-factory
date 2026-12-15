@@ -1,5 +1,7 @@
 // Plain data and helpers for the admin client components (no antd here, safe on both sides).
 
+import type { StatusLabels } from "@/lib/labels";
+
 export const KIND_LABEL: Record<string, string> = {
   ops: "Alert (Ops)",
   feature: "Feature-Wunsch",
@@ -7,7 +9,7 @@ export const KIND_LABEL: Record<string, string> = {
   update_sweep: "Update-Durchlauf",
 };
 
-export const JOB_STATUS: Record<string, { label: string; color: string }> = {
+export const JOB_STATUS: StatusLabels = {
   queued: { label: "Wartet", color: "default" },
   running: { label: "Läuft", color: "processing" },
   paused: { label: "Pausiert", color: "warning" },
@@ -16,7 +18,7 @@ export const JOB_STATUS: Record<string, { label: string; color: string }> = {
   cancelled: { label: "Abgebrochen", color: "default" },
 };
 
-export const INCIDENT_STATUS: Record<string, { label: string; color: string }> = {
+export const INCIDENT_STATUS: StatusLabels = {
   open: { label: "Offen", color: "processing" },
   resolved: { label: "Behoben", color: "success" },
   closed: { label: "Geschlossen", color: "default" },

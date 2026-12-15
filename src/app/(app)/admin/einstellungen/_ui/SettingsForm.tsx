@@ -18,7 +18,7 @@ function input(item: SettingItem) {
     return <Input.Password autoComplete="off" placeholder={item.set ? "unverändert lassen" : "nicht gesetzt"} />;
   if (item.field === "select") return <Select options={item.options} style={{ width: 280 }} />;
   if (item.field === "number") return <InputNumber precision={0} style={{ width: 160 }} />;
-  if (item.field === "textarea") return <Input.TextArea autoSize={{ minRows: 4, maxRows: 30 }} style={{ fontFamily: "monospace" }} />;
+  if (item.field === "textarea") return <Input.TextArea autoSize={{ minRows: 4, maxRows: 30 }} style={{ fontFamily: "var(--mono)" }} />;
   return <Input />;
 }
 

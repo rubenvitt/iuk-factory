@@ -1,15 +1,15 @@
 import type { ReactNode } from "react";
 import { requireUser } from "@/auth";
-import { Shell } from "./_ui/Shell";
+import { Shell, type NavItem } from "./_ui/Shell";
 
-const USER_NAV = [{ href: "/wuensche", label: "Meine Wünsche" }];
-const ADMIN_NAV = [
-  { href: "/admin", label: "Übersicht" },
-  { href: "/admin/jobs", label: "Jobs" },
-  { href: "/admin/vorfaelle", label: "Vorfälle" },
-  { href: "/admin/wuensche", label: "Wünsche" },
-  { href: "/admin/nutzer", label: "Nutzer" },
-  { href: "/admin/einstellungen", label: "Einstellungen" },
+const USER_NAV: NavItem[] = [{ href: "/wuensche", label: "Meine Wünsche", icon: "idea" }];
+const ADMIN_NAV: NavItem[] = [
+  { href: "/admin", label: "Übersicht", icon: "factory", group: "Betrieb" },
+  { href: "/admin/jobs", label: "Jobs", icon: "robot", group: "Betrieb" },
+  { href: "/admin/vorfaelle", label: "Vorfälle", icon: "siren", group: "Betrieb" },
+  { href: "/admin/wuensche", label: "Wünsche", icon: "wishlist", group: "Verwaltung" },
+  { href: "/admin/nutzer", label: "Nutzer", icon: "users", group: "Verwaltung" },
+  { href: "/admin/einstellungen", label: "Einstellungen", icon: "settings", group: "Verwaltung" },
 ];
 
 export default async function AppLayout({ children }: { children: ReactNode }) {

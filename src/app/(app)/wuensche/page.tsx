@@ -4,6 +4,9 @@ import { getDb } from "@/lib/db";
 import { requests } from "@/lib/db/schema";
 import { listModules, moduleTitles, type Module } from "@/lib/modules";
 import { globalLeft, quotaFor } from "@/lib/quota";
+import { Alert, Card } from "antd";
+import { EmptyState } from "@/app/_ui/EmptyState";
+import { PageHeader } from "@/app/_ui/PageHeader";
 import { WunschFormular } from "./_ui/WunschFormular";
 import { WunschListe } from "./_ui/WunschListe";
 
@@ -24,15 +27,25 @@ export default async function WuenschePage() {
   const titles = await moduleTitles();
   return (
     <>
-      <h2>Wünsche</h2>
-      <p>
-        Noch {q.left} von {q.limit} Wünschen diese Woche.
-        {globalOut && " Das Wochenkontingent aller Wünsche ist aufgebraucht."}
-      </p>
-      {moduleError && <p style={{ color: "#cf1322" }}>{moduleError}</p>}
-      <WunschFormular modules={modules} disabled={q.left <= 0 || globalOut || modules.length === 0} />
-      <h3 style={{ marginTop: 32 }}>Meine Wünsche</h3>
-      <WunschListe rows={rows.map(({ id, title, module, status, prUrl, reason }) => ({ id, title, module: module && (titles[module] ?? module), status, prUrl, reason }))} />
+      <PageHeader
+        title="Meine Wünsche"
+        description={
+          <>
+            Noch {q.left} von {q.limit} Wünschen diese Woche.
+            {globalOut && " Das Wochenkontingent aller Wünsche ist aufgebraucht."}
+          </>
+        }
+      />
+      {moduleError && <Alert type="error" title={moduleError} style={{ marginBottom: 16 }} />}
+      <Card title="Neuer Wunsch">
+        <WunschFormular modules={modules} disabled={q.left <= 0 || globalOut || modules.length === 0} />
+      </Card>
+      <h2 className="section-title">Eingereichte Wünsche</h2>
+      {rows.length === 0 ? (
+        <EmptyState illustration="ideas" title="Noch keine Wünsche" text="Beschreib oben, was dir in der IUK-Suite fehlt. Dein Wunsch erscheint dann hier." />
+      ) : (
+        <WunschListe rows={rows.map(({ id, title, module, status, prUrl, reason }) => ({ id, title, module: module && (titles[module] ?? module), status, prUrl, reason }))} />
+      )}
     </>
   );
 }

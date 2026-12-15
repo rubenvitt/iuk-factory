@@ -1,6 +1,7 @@
 "use client";
 
-import { Descriptions, Table, Tag } from "antd";
+import { Descriptions, Table } from "antd";
+import { StatusBadge } from "@/app/_ui/StatusBadge";
 import { fmt, INCIDENT_STATUS } from "../../_ui/labels";
 
 type Props = {
@@ -16,7 +17,7 @@ export function IncidentDetail({ incident, alerts }: Props) {
         size="small"
         column={{ xs: 1, md: 2 }}
         items={[
-          { key: "status", label: "Status", children: <Tag color={INCIDENT_STATUS[incident.status]?.color}>{INCIDENT_STATUS[incident.status]?.label ?? incident.status}</Tag> },
+          { key: "status", label: "Status", children: <StatusBadge labels={INCIDENT_STATUS} value={incident.status} /> },
           { key: "source", label: "Quelle", children: incident.source },
           { key: "created", label: "Erste Meldung", children: fmt(incident.createdAt) },
           { key: "updated", label: "Zuletzt geändert", children: fmt(incident.updatedAt) },
@@ -25,10 +26,11 @@ export function IncidentDetail({ incident, alerts }: Props) {
           ...(incident.note ? [{ key: "note", label: "Hinweis", children: incident.note }] : []),
         ]}
       />
-      <h3 style={{ marginTop: 32 }}>Meldungen ({alerts.length})</h3>
+      <h2 className="section-title">Meldungen ({alerts.length})</h2>
       <Table
         rowKey="id"
-        size="small"
+        size="middle"
+        scroll={{ x: 560 }}
         dataSource={alerts}
         pagination={{ pageSize: 50 }}
         columns={[
