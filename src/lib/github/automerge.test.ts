@@ -26,6 +26,14 @@ describe("bumpLevel", () => {
     ["Bump next from 16.4.7 to 16.4.6", null],
     ["Bump next from 16.4.6 to 16.4.6", null],
     ["Neue Funktion", null],
+    // real titles from iuk-suite and iuk-server
+    ["chore(deps): Bump jose from 6.2.17 to 6.2.18", "patch"],
+    ["chore(deps-dev): Bump eslint from 10.15.0 to 10.16.0", "minor"],
+    ["chore(deps): Bump binwiederhier/ntfy from v2.38.3 to v2.38.4", "patch"],
+    ["chore(deps-dev): Bump @eslint/js from 9.39.5 to 10.0.1", "major"],
+    ["Bump python from 3.15.2-slim to 3.16.0a2-slim in /stacks/beszel", "major"],
+    ["Bump webfactory/ssh-agent from 0.9.0 to 0.10.0", "major"],
+    ["chore(deps): Bump cookie from 0.18.2 to 0.18.3 in /apps/einsatzbuch/src-tauri in the cargo group across 1 directory", null],
   ])("%s → %s", (title, level) => {
     expect(bumpLevel(title)).toBe(level);
   });

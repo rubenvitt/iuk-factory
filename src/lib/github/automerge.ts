@@ -3,7 +3,8 @@ import { gh, ghGraphql } from "./app";
 
 export type BumpLevel = "patch" | "minor" | "major";
 
-const TITLE = /^(?:build\(deps(?:-dev)?\):\s*)?bump (\S+) from (\S+) to (\S+?)(?: in \S+)?$/i;
+// optional commit-message prefix as configured in dependabot.yml, e.g. `build(deps):` or `chore(deps-dev):`
+const TITLE = /^(?:[a-z]+(?:\([\w-]+\))?:\s*)?bump (\S+) from (\S+) to (\S+?)(?: in \S+)?$/i;
 
 /** 1 to 3 numeric parts with optional `v`; anything else (prereleases like `-beta.1`, `a2`, build metadata) is null. */
 function release(v: string): number[] | null {
