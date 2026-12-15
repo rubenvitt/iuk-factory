@@ -19,6 +19,8 @@ const redact = (s: string) => s.replace(/x-access-token:[^@\s]*@/g, "x-access-to
 async function sh(cwd: string, cmd: string, ...args: string[]): Promise<string> {
   try {
     const env = { ...process.env, ...IDENTITY, GIT_TERMINAL_PROMPT: "0" };
+    // the image sets NODE_ENV=production for `web`; setup should see what the agent sees (no NODE_ENV)
+    delete env.NODE_ENV;
     return (await run(cmd, args, { cwd, env, maxBuffer: 64 << 20 })).stdout;
   } catch (e) {
     const err = e as { stderr?: string; message?: string };
