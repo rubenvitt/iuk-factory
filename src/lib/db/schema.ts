@@ -76,7 +76,7 @@ export const requests = sqliteTable(
     title: text("title").notNull(),
     description: text("description").notNull(),
     module: text("module"),
-    status: text("status", { enum: ["queued", "building", "pr_open", "unclear", "failed"] }).notNull().default("queued"),
+    status: text("status", { enum: ["queued", "building", "pr_open", "unclear", "failed", "cancelled"] }).notNull().default("queued"),
     reason: text("reason"),
     prUrl: text("pr_url"),
     refunded: integer("refunded").notNull().default(0),

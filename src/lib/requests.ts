@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb, newId } from "./db";
-import { requests, users } from "./db/schema";
+import { jobs, requests, users } from "./db/schema";
 import { enqueue, type JobRow } from "./jobs";
 import { listModules } from "./modules";
 import { globalLeft, quotaFor } from "./quota";
@@ -41,6 +41,20 @@ export async function submitRequest(
 
 export function refund(requestId: string, reason: string): void {
   getDb().update(requests).set({ refunded: 1, reason }).where(eq(requests.id, requestId)).run();
+}
+
+/** Admin cancel: only while the job is still queued; refunds the quota. */
+export function cancelRequest(requestId: string): void {
+  getDb().transaction((tx) => {
+    const job = tx
+      .update(jobs)
+      .set({ status: "cancelled", finishedAt: Date.now() })
+      .where(and(eq(jobs.requestId, requestId), eq(jobs.status, "queued")))
+      .returning({ id: jobs.id })
+      .get();
+    if (!job) throw new Error("Der Wunsch wartet nicht mehr und kann nicht abgebrochen werden.");
+    tx.update(requests).set({ status: "cancelled", refunded: 1, reason: "Vom Admin abgebrochen." }).where(eq(requests.id, requestId)).run();
+  });
 }
 
 /** Finish hook for `feature` jobs (paused jobs never reach hooks, the request stays as is). */

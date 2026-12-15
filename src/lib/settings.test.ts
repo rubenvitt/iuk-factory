@@ -38,6 +38,17 @@ describe("settings", () => {
     expect(getSetting("quota_default")).toBe(7);
   });
 
+  it("lehnt ungültige Zahlen beim Schreiben ab", () => {
+    for (const bad of ["", " ", "abc", "1.5", "1e2", "-1", "101", Number.NaN, Infinity])
+      expect(() => setSetting("quota_default", bad)).toThrow(/ganze Zahl von 0 bis 100/);
+    expect(() => setSetting("sweep_weekday", 0)).toThrow(/1 bis 7/);
+    expect(() => setSetting("sweep_hour", "24")).toThrow(/0 bis 23/);
+    expect(isSet("quota_default").set).toBe(false);
+    setSetting("quota_default", " 3 ");
+    expect(getSetting("quota_default")).toBe(3);
+    setSetting("suite_repo", ""); // text keys are not checked
+  });
+
   it("fällt auf FACTORY_<KEY> zurück; DB gewinnt", () => {
     process.env.FACTORY_NTFY_URL = "https://env.example";
     process.env.FACTORY_QUOTA_DEFAULT = "4";

@@ -20,7 +20,7 @@ const PROTECTED_PATHS = [
   "apps/**",
 ].join("\n");
 
-// secret = stored AES-256-GCM encrypted; the default's type decides string vs number.
+// secret = stored AES-256-GCM encrypted; the default's type decides string vs number (numbers: integers in [min, max]).
 const secret = { secret: true, default: "" } as const;
 const text = { secret: false, default: "" } as const;
 export const SETTINGS = {
@@ -38,17 +38,17 @@ export const SETTINGS = {
   github_install_state: text,
   suite_repo: { secret: false, default: "rubenvitt/iuk-suite" },
   server_repo: { secret: false, default: "rubenvitt/iuk-server" },
-  quota_default: { secret: false, default: 2 },
-  quota_global: { secret: false, default: 10 },
-  ops_max_per_hour: { secret: false, default: 6 },
-  ops_timeout_min: { secret: false, default: 20 },
-  dev_timeout_min: { secret: false, default: 60 },
-  ops_max_turns: { secret: false, default: 40 },
-  dev_max_turns: { secret: false, default: 200 },
-  incident_window_min: { secret: false, default: 30 },
+  quota_default: { secret: false, default: 2, min: 0, max: 100 },
+  quota_global: { secret: false, default: 10, min: 0, max: 1000 },
+  ops_max_per_hour: { secret: false, default: 6, min: 0, max: 60 },
+  ops_timeout_min: { secret: false, default: 20, min: 1, max: 240 },
+  dev_timeout_min: { secret: false, default: 60, min: 1, max: 600 },
+  ops_max_turns: { secret: false, default: 40, min: 1, max: 1000 },
+  dev_max_turns: { secret: false, default: 200, min: 1, max: 2000 },
+  incident_window_min: { secret: false, default: 30, min: 0, max: 1440 },
   protected_paths: { secret: false, default: PROTECTED_PATHS },
-  sweep_weekday: { secret: false, default: 1 },
-  sweep_hour: { secret: false, default: 3 },
+  sweep_weekday: { secret: false, default: 1, min: 1, max: 7 },
+  sweep_hour: { secret: false, default: 3, min: 0, max: 23 },
   reviewed_prs: { secret: false, default: "[]" },
   last_sweep_week: text,
   token_warned_month: text,
@@ -83,9 +83,21 @@ export function getSetting<K extends SettingKey>(k: K): SettingValue<K> {
   return raw as SettingValue<K>;
 }
 
+/** Value as stored; numeric keys must be integers within their bounds (user-facing error otherwise). */
+export function checkSetting(k: SettingKey, v: string | number): string {
+  const def = SETTINGS[k] as { default: unknown; min?: number; max?: number };
+  if (typeof def.default !== "number") return String(v);
+  const s = String(v).trim();
+  const n = Number(s);
+  if (!/^-?\d+$/.test(s) || n < def.min! || n > def.max!)
+    throw new Error(`Der Wert muss eine ganze Zahl von ${def.min} bis ${def.max} sein.`);
+  return String(n);
+}
+
 export function setSetting(k: SettingKey, v: string | number): void {
   const isSecret = SETTINGS[k].secret;
-  const value = isSecret ? encrypt(String(v)) : String(v);
+  const plain = checkSetting(k, v);
+  const value = isSecret ? encrypt(plain) : plain;
   const updatedAt = Date.now();
   getDb()
     .insert(settings)

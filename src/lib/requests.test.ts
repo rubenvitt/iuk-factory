@@ -5,7 +5,7 @@ import { jobs, requests, users } from "./db/schema";
 import { claimNext, finish } from "./jobs";
 import { resetModulesCacheForTests } from "./modules";
 import { globalLeft, quotaFor } from "./quota";
-import { QuotaError, submitRequest } from "./requests";
+import { cancelRequest, QuotaError, submitRequest } from "./requests";
 import { setSetting } from "./settings";
 import { weekKey } from "./time";
 
@@ -106,4 +106,21 @@ describe("feature finish hook", () => {
     const r = await run({ status: "paused", resumeAt: Date.now() + 1000 });
     expect(r).toMatchObject({ status: "building", refunded: 0 });
   });
+});
+
+it("admin cancels a queued request: job cancelled, quota refunded", async () => {
+  const r = await submitRequest("u1", input, NOW);
+  cancelRequest(r.id);
+  const req = getDb().select().from(requests).where(eq(requests.id, r.id)).get()!;
+  expect(req).toMatchObject({ status: "cancelled", refunded: 1 });
+  expect(getDb().select().from(jobs).where(eq(jobs.requestId, r.id)).get()!.status).toBe("cancelled");
+  expect(quotaFor("u1", NOW).used).toBe(0);
+  expect(() => cancelRequest(r.id)).toThrow(/nicht mehr/);
+});
+
+it("a request already being built cannot be cancelled", async () => {
+  const r = await submitRequest("u1", input, NOW);
+  claimNext("dev");
+  expect(() => cancelRequest(r.id)).toThrow(/nicht mehr/);
+  expect(getDb().select().from(requests).where(eq(requests.id, r.id)).get()!).toMatchObject({ status: "building", refunded: 0 });
 });
