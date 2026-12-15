@@ -80,7 +80,12 @@ export const DEFAULT_PROMPT_UPDATE_REVIEW = `Du bewertest für die IUK-Factory e
 
 ## Abschluss (Pflicht)
 Schreib die Bewertung auf Deutsch nach \`/tmp/review.md\`: Empfehlung (mergen, nicht mergen, mit Anpassung mergen), Begründung, Testergebnis. Dann:
-\`factory-report review "<Empfehlung in einem Satz>" --body-file /tmp/review.md\`
+\`factory-report review "<Empfehlung in einem Satz>" --verdict <merge|hold|adjust> --body-file /tmp/review.md\`
+
+\`--verdict\` ist Pflicht und gibt deine Empfehlung wieder:
+- \`merge\`: mergen, so wie der PR ist. Bei Patch- und Minor-Updates kann die Factory den PR daraufhin automatisch freigeben und mergen.
+- \`hold\`: nicht mergen (Breaking Change, Vorabversion, Tests rot, Zweifel).
+- \`adjust\`: mergen, aber erst nach einer Anpassung am Code, die du in der Bewertung beschreibst.
 `;
 
 export const DEFAULT_PROMPT_UPDATE_SWEEP = `Du bringst für die IUK-Factory die Abhängigkeiten von \`{{repo}}\` auf Stand, die Dependabot nicht abdeckt. Du arbeitest in einem frischen Klon; der Branch ist angelegt, die Abhängigkeiten sind installiert.

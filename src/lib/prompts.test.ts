@@ -103,6 +103,7 @@ describe("prompts", () => {
     );
     expect(r.prompt).toContain("#20 Bump python");
     expect(r.prompt).toContain("git switch pr");
+    expect(r.prompt).toContain("--verdict <merge|hold|adjust>");
     expect(r.prompt).toContain("rubenvitt/iuk-server");
   });
 });

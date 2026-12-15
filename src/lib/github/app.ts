@@ -85,3 +85,18 @@ export async function gh<T = unknown>(
 export async function commentOnPr(repo: string, number: number, body: string): Promise<void> {
   await gh(`/repos/${repo}/issues/${number}/comments`, { method: "POST", body: JSON.stringify({ body }) });
 }
+
+/** GitHub GraphQL call with a token narrowed to `repo`; GraphQL reports errors with HTTP 200, so those throw too. */
+export async function ghGraphql<T = unknown>(repo: string, query: string, variables: Record<string, unknown>): Promise<T> {
+  const token = await installationToken({ repo, permissions: { contents: "write", pull_requests: "write" } });
+  const res = await fetch(`${API}/graphql`, {
+    signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
+    method: "POST",
+    headers: { ...HEADERS, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables }),
+  });
+  if (!res.ok) throw await failure(res);
+  const json = (await res.json()) as { data?: T; errors?: { message: string }[] };
+  if (json.errors?.length) throw new Error(`GitHub GraphQL: ${json.errors.map((e) => e.message).join("; ")}`);
+  return json.data as T;
+}

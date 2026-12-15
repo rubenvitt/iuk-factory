@@ -3,7 +3,8 @@
 // Der Worker setzt FACTORY_API_URL, FACTORY_JOB_TOKEN und FACTORY_JOB_ID für den Claude-Prozess. Das Job-Token
 // gilt nur für den Bericht dieses Jobs, solange er läuft.
 // pr:     details = {prTitle: --title oder Zusammenfassung, prBody: Inhalt von --body-file}
-// review: details = {body: Inhalt von --body-file}
+// review: details = {verdict: --verdict, body: Inhalt von --body-file}; --verdict ist bei review Pflicht
+//         (merge = mergen, hold = nicht mergen, adjust = mit Anpassung mergen) und nur dort erlaubt.
 // --body-file nur bei pr und review und nur unterhalb des Arbeits- oder Temp-Verzeichnisses (Exit 77 sonst).
 import { readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +12,9 @@ import { isAbsolute, relative } from "node:path";
 import { parseArgs } from "node:util";
 
 const OUTCOMES = ["resolved", "escalate", "no_action", "pr", "unclear", "infeasible", "review"];
-const USAGE = `Aufruf: factory-report <${OUTCOMES.join("|")}> "<Zusammenfassung>" [--body-file <datei>] [--title <titel>]`;
+const VERDICTS = ["merge", "hold", "adjust"];
+const USAGE = `Aufruf: factory-report <${OUTCOMES.join("|")}> "<Zusammenfassung>" [--body-file <datei>] [--title <titel>]
+       factory-report review "<Empfehlung>" --verdict <${VERDICTS.join("|")}> [--body-file <datei>]`;
 
 function fail(message, code = 64) {
   console.error(message);
@@ -20,12 +23,14 @@ function fail(message, code = 64) {
 
 let parsed;
 try {
-  parsed = parseArgs({ allowPositionals: true, options: { "body-file": { type: "string" }, title: { type: "string" } } });
+  parsed = parseArgs({ allowPositionals: true, options: { "body-file": { type: "string" }, title: { type: "string" }, verdict: { type: "string" } } });
 } catch (e) {
   fail(`${e.message}\n${USAGE}`);
 }
 const [outcome, summary, ...rest] = parsed.positionals;
 if (!OUTCOMES.includes(outcome) || !summary?.trim() || rest.length) fail(USAGE);
+const { verdict } = parsed.values;
+if (outcome === "review" ? !VERDICTS.includes(verdict) : verdict !== undefined) fail(USAGE);
 
 const { FACTORY_API_URL: api, FACTORY_JOB_TOKEN: token, FACTORY_JOB_ID: job } = process.env;
 if (!api || !token || !job) fail("FACTORY_API_URL, FACTORY_JOB_TOKEN und FACTORY_JOB_ID fehlen (nur innerhalb eines Jobs nutzbar).");
@@ -51,6 +56,7 @@ const file = parsed.values["body-file"];
 const body = file ? readBody(file) : undefined;
 const details =
   outcome === "pr" ? { prTitle: parsed.values.title ?? summary, prBody: body ?? "" }
+  : outcome === "review" ? { verdict, ...(body !== undefined && { body }) }
   : body !== undefined ? { body }
   : undefined;
 

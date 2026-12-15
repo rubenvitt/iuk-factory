@@ -9,6 +9,7 @@ import type { JobRow } from "@/lib/jobs";
 import { getSetting } from "@/lib/settings";
 import { bundlePath, dataDir } from "@/lib/transcripts";
 import { cloneTokenFor, commentOnPr, gh, installationToken } from "./app";
+import { autoMerge } from "./automerge";
 
 const run = promisify(execFile);
 
@@ -228,7 +229,7 @@ export async function onDevJobFinished(job: JobRow): Promise<void> {
   }
 }
 
-/** Finish hook for `update_review`: posts the agent's review as a PR comment. */
+/** Finish hook for `update_review`: posts the agent's review as a PR comment, then tries auto-merge. */
 export async function onUpdateReviewFinished(job: JobRow): Promise<void> {
   if (job.status !== "done" || !job.summary) return;
   const details = resultOf(job).details ?? {};
@@ -239,13 +240,23 @@ export async function onUpdateReviewFinished(job: JobRow): Promise<void> {
     job.summary = `Kommentar nicht gesendet: Geheimnis im Ergebnis (${secret})`;
     return;
   }
+  const payload = payloadOf(job);
+  let repo: string, number: number;
   try {
-    const [repo, number] = [jobRepo(job), Number(payloadOf(job).number)];
+    [repo, number] = [jobRepo(job), Number(payload.number)];
     // a replayed hook (web restart) must not comment twice
     const comments = await gh<{ body?: string }[]>(`/repos/${repo}/issues/${number}/comments?per_page=100`);
-    if (comments.some((c) => c.body?.includes(FOOTER(job.id)))) return;
-    await commentOnPr(repo, number, `${body}\n\n---\n${FOOTER(job.id)}`);
+    if (!comments.some((c) => c.body?.includes(FOOTER(job.id)))) await commentOnPr(repo, number, `${body}\n\n---\n${FOOTER(job.id)}`);
   } catch (e) {
     console.error(`Kommentar für Job ${job.id} fehlgeschlagen: ${redact((e as Error).message)}`);
+    return;
   }
+  let note: string;
+  try {
+    note = await autoMerge(job.id, repo, number, String(payload.headSha ?? ""), details.verdict);
+  } catch (e) {
+    console.error(`Auto-Merge für Job ${job.id} fehlgeschlagen: ${redact((e as Error).message)}`);
+    note = "Kein Auto-Merge: Fehler bei GitHub, bitte von Hand mergen.";
+  }
+  if (note && !job.summary.endsWith(note)) job.summary = `${job.summary} ${note}`;
 }

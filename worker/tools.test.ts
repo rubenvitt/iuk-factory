@@ -86,11 +86,36 @@ describe("factory-report", () => {
     symlinkSync(join(elsewhere, "body.md"), join(cwd, "link.md"));
     // no server: an accepted file fails later with 69 (API unreachable), a refused one before that
     const env = { FACTORY_API_URL: "http://127.0.0.1:9", FACTORY_JOB_TOKEN: "t", FACTORY_JOB_ID: "j", TMPDIR: tmp };
-    const report = (outcome: string, file: string) => exec(bin("factory-report"), [outcome, "x", "--body-file", file], env, cwd);
+    const report = (outcome: string, file: string, ...extra: string[]) =>
+      exec(bin("factory-report"), [outcome, "x", "--body-file", file, ...extra], env, cwd);
     expect((await report("pr", join(cwd, "body.md"))).code).toBe(69);
-    expect((await report("review", join(tmp, "body.md"))).code).toBe(69);
+    expect((await report("review", join(tmp, "body.md"), "--verdict", "merge")).code).toBe(69);
     expect((await report("pr", join(elsewhere, "body.md"))).code).toBe(77);
     expect((await report("pr", join(cwd, "link.md"))).code).toBe(77);
     expect((await report("resolved", join(cwd, "body.md"))).code).toBe(64);
+  });
+
+  it("review needs a verdict of merge, hold or adjust, and only review takes one", async () => {
+    let seen: unknown;
+    const server = createHttpServer((req, res) => {
+      let data = "";
+      req.on("data", (d) => (data += d));
+      req.on("end", () => {
+        seen = JSON.parse(data);
+        res.writeHead(204).end();
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const env = { FACTORY_API_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, FACTORY_JOB_TOKEN: "t", FACTORY_JOB_ID: "j" };
+    const report = (...args: string[]) => exec(bin("factory-report"), args, env);
+    const missing = await report("review", "Patch-Update, mergen");
+    const bad = await report("review", "Patch-Update, mergen", "--verdict", "yes");
+    const elsewhere = await report("resolved", "x", "--verdict", "merge");
+    const ok = await report("review", "Patch-Update, mergen", "--verdict", "merge");
+    server.close();
+    expect([missing.code, bad.code, elsewhere.code]).toEqual([64, 64, 64]);
+    expect(missing.stderr).toContain("--verdict");
+    expect(ok.code).toBe(0);
+    expect(seen).toEqual({ outcome: "review", summary: "Patch-Update, mergen", details: { verdict: "merge" } });
   });
 });

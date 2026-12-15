@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, Descriptions, Form, Input, InputNumber, Space } from "antd";
+import { Alert, Button, Card, Descriptions, Form, Input, InputNumber, Select, Space } from "antd";
 import { GithubAppButton } from "../../_ui/GithubAppButton";
 import { fmt } from "../../_ui/labels";
 import { saveSettings, type SettingItem, type SettingsView } from "../actions";
@@ -16,6 +16,7 @@ function setText(item: SettingItem): string {
 function input(item: SettingItem) {
   if (item.field === "secret")
     return <Input.Password autoComplete="off" placeholder={item.set ? "unverändert lassen" : "nicht gesetzt"} />;
+  if (item.field === "select") return <Select options={item.options} style={{ width: 280 }} />;
   if (item.field === "number") return <InputNumber precision={0} style={{ width: 160 }} />;
   if (item.field === "textarea") return <Input.TextArea autoSize={{ minRows: 4, maxRows: 30 }} style={{ fontFamily: "monospace" }} />;
   return <Input />;
