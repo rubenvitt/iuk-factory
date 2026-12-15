@@ -22,7 +22,7 @@ export async function submitRequest(
   if (title.length < 5 || title.length > 120) throw new Error("Der Titel muss 5 bis 120 Zeichen lang sein.");
   if (description.length < 20 || description.length > 4000)
     throw new Error("Die Beschreibung muss 20 bis 4000 Zeichen lang sein.");
-  if (!(await listModules()).includes(input.module)) throw new Error("Unbekanntes Modul.");
+  if (!(await listModules()).some((m) => m.key === input.module)) throw new Error("Unbekanntes Modul.");
 
   if (quotaFor(userId, now).left <= 0) throw new QuotaError("Dein Kontingent für diese Woche ist aufgebraucht.");
   if (globalLeft(now) <= 0) throw new QuotaError("Das Wochenkontingent aller Wünsche ist aufgebraucht.");

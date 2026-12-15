@@ -18,6 +18,7 @@ const GROUPS: { title: string; items: Def[] }[] = [
       { key: "ntfy_url", label: "ntfy-Adresse für Eskalationen", field: "secret", editable: true },
       { key: "suite_repo", label: "Repository iuk-suite", field: "text", editable: true },
       { key: "server_repo", label: "Repository iuk-server", field: "text", editable: true },
+      { key: "module_exclude", label: "Ausgeblendete Module (Kürzel, kommagetrennt)", field: "text", editable: true },
     ],
   },
   {

@@ -6,7 +6,7 @@ import { submitWish } from "../actions";
 
 type Values = { title: string; description: string; module: string };
 
-export function WunschFormular({ modules, disabled }: { modules: string[]; disabled: boolean }) {
+export function WunschFormular({ modules, disabled }: { modules: { key: string; title: string }[]; disabled: boolean }) {
   const [form] = Form.useForm<Values>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -40,7 +40,7 @@ export function WunschFormular({ modules, disabled }: { modules: string[]; disab
         <Input.TextArea rows={6} showCount maxLength={4000} />
       </Form.Item>
       <Form.Item name="module" label="Modul" rules={[{ required: true }]}>
-        <Select options={modules.map((m) => ({ value: m, label: m }))} />
+        <Select options={modules.map((m) => ({ value: m.key, label: m.title }))} />
       </Form.Item>
       <Button type="primary" htmlType="submit" loading={busy} disabled={disabled}>
         Wunsch einreichen

@@ -39,6 +39,7 @@ export const SETTINGS = {
   github_install_state: text,
   suite_repo: { secret: false, default: "rubenvitt/iuk-suite" },
   server_repo: { secret: false, default: "rubenvitt/iuk-server" },
+  module_exclude: { secret: false, default: "alpha,beta,gamma,kioskdemo,mcp,portal" },
   quota_default: { secret: false, default: 2, min: 0, max: 100 },
   quota_global: { secret: false, default: 10, min: 0, max: 1000 },
   ops_max_per_hour: { secret: false, default: 6, min: 0, max: 60 },

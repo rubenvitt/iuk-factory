@@ -14,6 +14,10 @@ const IDENTITY = {
   GIT_COMMITTER_EMAIL: "factory@iuk-ue.de",
 };
 
+/** Shared, content-addressed pnpm store on the disk volume: HOME is a small tmpfs that the store would overflow. */
+export const STORE_DIR = ".pnpm-store";
+export const pnpmInstallArgs = (workDir: string): string[] => ["install", "--frozen-lockfile", "--store-dir", join(workDir, STORE_DIR)];
+
 const redact = (s: string) => s.replace(/x-access-token:[^@\s]*@/g, "x-access-token:***@");
 
 async function sh(cwd: string, cmd: string, ...args: string[]): Promise<string> {
@@ -44,7 +48,7 @@ function cloneUrl(repo: string, token?: string): string {
  */
 async function prepare(job: Job, workDir: string): Promise<string> {
   mkdirSync(workDir, { recursive: true });
-  for (const entry of readdirSync(workDir)) rmSync(join(workDir, entry), { recursive: true, force: true });
+  for (const entry of readdirSync(workDir)) if (entry !== STORE_DIR) rmSync(join(workDir, entry), { recursive: true, force: true });
   const repo = join(workDir, "repo");
   const name = job.repo ?? "";
   await sh(workDir, "git", "clone", "-q", "--depth", "50", "--branch", "main", cloneUrl(name, job.cloneToken), repo);
@@ -57,7 +61,7 @@ async function prepare(job: Job, workDir: string): Promise<string> {
   await sh(repo, "git", "config", "user.name", IDENTITY.GIT_AUTHOR_NAME);
   await sh(repo, "git", "config", "user.email", IDENTITY.GIT_AUTHOR_EMAIL);
   // iuk-server (update reviews) has no lockfile
-  if (existsSync(join(repo, "pnpm-lock.yaml"))) await sh(repo, "pnpm", "install", "--frozen-lockfile");
+  if (existsSync(join(repo, "pnpm-lock.yaml"))) await sh(repo, "pnpm", ...pnpmInstallArgs(workDir));
   return repo;
 }
 

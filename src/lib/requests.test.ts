@@ -19,7 +19,7 @@ function addUser(id: string, extra: Partial<typeof users.$inferInsert> = {}) {
 beforeEach(() => {
   setDbForTests(openTestDb());
   resetModulesCacheForTests();
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json([{ type: "dir", name: "wartung" }, { type: "file", name: "x.ts" }])));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{ key: "wartung", title: "Gerätewartung" }, { key: "alpha", title: "Alpha" }')));
   addUser("u1");
 });
 afterEach(() => {
@@ -65,6 +65,9 @@ describe("submitRequest", () => {
   });
   it("submit rejects unknown module", async () => {
     await expect(submitRequest("u1", { ...input, module: "gibts-nicht" }, NOW)).rejects.toThrow("Unbekanntes Modul");
+  });
+  it("submit rejects excluded module", async () => {
+    await expect(submitRequest("u1", { ...input, module: "alpha" }, NOW)).rejects.toThrow("Unbekanntes Modul");
   });
   it("submit rejects bad lengths", async () => {
     await expect(submitRequest("u1", { ...input, title: "abc" }, NOW)).rejects.toThrow("Titel");

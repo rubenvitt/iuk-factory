@@ -5,6 +5,7 @@ import { cloneTokenFor, isInstalled } from "./github/app";
 import { jobRepo } from "./github/publish";
 import type { JobRow } from "./jobs";
 import { roleOf } from "./jobs";
+import { moduleTitles } from "./modules";
 import { fillPrompt } from "./prompts";
 import { getSetting } from "./settings";
 
@@ -63,10 +64,13 @@ function opsVars(job: JobRow): Record<string, string> {
 }
 
 /** Request title and text only: the requester's identity never reaches the agent. */
-function featureVars(job: JobRow): Record<string, string> {
+async function featureVars(job: JobRow): Promise<Record<string, string>> {
   if (!job.requestId) return {};
   const req = getDb().select().from(requests).where(eq(requests.id, job.requestId)).get();
-  return req ? { request: unfence(`${req.title}\n\n${req.description}`, "wunsch"), module: req.module ?? "" } : {};
+  if (!req) return {};
+  const key = req.module ?? "";
+  const title = (await moduleTitles())[key];
+  return { request: unfence(`${req.title}\n\n${req.description}`, "wunsch"), module: title ? `${title} (${key})` : key };
 }
 
 function prVars(payload: Record<string, unknown>): Record<string, string> {
@@ -91,7 +95,7 @@ export async function renderJob(job: JobRow, token: string): Promise<RenderedJob
   }
   const vars =
     job.kind === "ops" ? opsVars(job)
-    : job.kind === "feature" ? featureVars(job)
+    : job.kind === "feature" ? await featureVars(job)
     : prVars(payload);
   return {
     id: job.id,
