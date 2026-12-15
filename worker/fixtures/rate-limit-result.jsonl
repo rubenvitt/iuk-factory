@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"s3","cwd":"/work/repo","tools":["Bash"],"model":"claude-opus-5-5","permissionMode":"dontAsk"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"You've hit your limit · resets 3:45pm (Europe/Berlin)"}]},"session_id":"s3"}
+{"type":"result","subtype":"success","is_error":true,"num_turns":1,"result":"You've hit your limit · resets 3:45pm (Europe/Berlin)","total_cost_usd":0,"session_id":"s3"}

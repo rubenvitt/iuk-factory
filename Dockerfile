@@ -40,10 +40,13 @@ COPY --from=builder --chown=factory:factory /app/.next/static ./.next/static
 COPY --from=builder --chown=factory:factory /app/public ./public
 COPY --from=builder --chown=factory:factory /app/drizzle ./drizzle
 COPY --from=builder --chown=factory:factory /app/worker ./worker
-# Task 8 legt hier factory-worker, iuk-act und factory-report ab (nach /usr/local/bin).
+# Worker und Agent-Werkzeuge: factory-worker (beide Rollen), iuk-act (Broker, nur ops), factory-report.
 COPY --from=builder /app/bin /app/bin
+RUN chmod 755 /app/bin/factory-worker /app/bin/iuk-act /app/bin/factory-report \
+    && ln -s /app/bin/factory-worker /app/bin/iuk-act /app/bin/factory-report /usr/local/bin/
 
-RUN mkdir -p /data/factory/transcripts && chown -R factory:factory /data
+# /work: Arbeitsbereich des Dev-Workers (Volume übernimmt den Besitzer aus dem Image).
+RUN mkdir -p /data/factory/transcripts /work && chown -R factory:factory /data /work
 VOLUME /data
 
 # Nach den COPY-Zeilen, damit ein neuer Commit nur diese Metadaten-Schicht ändert.
