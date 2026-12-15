@@ -12,6 +12,7 @@ export function WunschListe({ rows }: { rows: WishRow[] }) {
       rowKey="id"
       dataSource={rows}
       size="middle"
+      scroll={{ x: 640 }}
       pagination={false}
       locale={{ emptyText: "Noch keine Wünsche." }}
       columns={[

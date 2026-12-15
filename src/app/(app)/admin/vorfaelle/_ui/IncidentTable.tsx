@@ -20,6 +20,7 @@ export function IncidentTable({ rows }: { rows: IncidentRow[] }) {
     <Table
       rowKey="id"
       size="middle"
+      scroll={{ x: 900 }}
       dataSource={rows}
       pagination={{ pageSize: 50 }}
       locale={{ emptyText: "Keine Vorfälle." }}

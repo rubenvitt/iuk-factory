@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore, type ReactNode } from "react";
-import { ConfigProvider, theme } from "antd";
+import { ConfigProvider, theme, type MappingAlgorithm } from "antd";
 import deDE from "antd/locale/de_DE";
 
 function useMedia(query: string): boolean {
@@ -51,6 +51,9 @@ const DARK = {
   colorBorder: "#262C38",
 };
 
+// darkAlgorithm turns the seed #7C74FF into #6C66DC (too dark for links and buttons); keep the decided value.
+const pinDarkPrimary: MappingAlgorithm = (seed, map) => ({ ...map!, colorPrimary: seed.colorPrimary, colorLink: seed.colorPrimary });
+
 /** antd theme that follows the OS color scheme, no toggle. */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const dark = useMedia("(prefers-color-scheme: dark)");
@@ -61,7 +64,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     <ConfigProvider
       locale={deDE}
       theme={{
-        algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+        algorithm: dark ? [theme.darkAlgorithm, pinDarkPrimary] : theme.defaultAlgorithm,
         token: {
           ...SHARED,
           ...mode,
@@ -73,8 +76,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           motion: !reducedMotion,
         },
         components: {
-          Menu: { itemBg: "transparent", itemHeight: 36, itemMarginInline: 8, groupTitleFontSize: 12 },
+          // dark: lighter tint so the active item stays above 4.5:1 on its tinted background
+          Menu: { itemBg: "transparent", itemHeight: 36, itemMarginInline: 8, groupTitleFontSize: 12, ...(dark && { itemSelectedColor: "#A9A3FF" }) },
           Table: { headerBg: "transparent" },
+          // white on #7C74FF is only 3.6:1; dark text reaches 5.2:1
+          Button: dark ? { primaryColor: "#0E1117" } : {},
           Input: { colorBorder: field },
           InputNumber: { colorBorder: field },
           Select: { colorBorder: field },

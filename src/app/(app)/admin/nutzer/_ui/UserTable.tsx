@@ -39,6 +39,7 @@ export function UserTable({ rows, selfId }: { rows: UserRow[]; selfId: string })
       <Table
         rowKey="id"
         size="middle"
+        scroll={{ x: 860 }}
         dataSource={rows}
         pagination={false}
         locale={{ emptyText: "Noch niemand angemeldet." }}

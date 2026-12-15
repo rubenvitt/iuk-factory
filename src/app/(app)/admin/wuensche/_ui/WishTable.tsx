@@ -44,6 +44,7 @@ export function WishTable({ rows }: { rows: AdminWishRow[] }) {
       <Table
         rowKey="id"
         size="middle"
+        scroll={{ x: 900 }}
         dataSource={rows}
         pagination={{ pageSize: 50 }}
         locale={{ emptyText: "Keine Wünsche." }}

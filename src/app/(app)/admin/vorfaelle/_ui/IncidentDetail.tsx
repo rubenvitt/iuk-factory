@@ -30,6 +30,7 @@ export function IncidentDetail({ incident, alerts }: Props) {
       <Table
         rowKey="id"
         size="middle"
+        scroll={{ x: 560 }}
         dataSource={alerts}
         pagination={{ pageSize: 50 }}
         columns={[

@@ -20,6 +20,7 @@ export function JobTable({ rows, pagination = true }: { rows: JobListRow[]; pagi
     <Table
       rowKey="id"
       size="middle"
+      scroll={{ x: 800 }}
       dataSource={rows}
       pagination={pagination ? { pageSize: 50 } : false}
       locale={{ emptyText: "Keine Jobs." }}
