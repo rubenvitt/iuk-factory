@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Job } from "./api.ts";
-import { runDevJob } from "./dev.ts";
+import { pnpmInstallArgs, runDevJob } from "./dev.ts";
 import { fakeSession as fakeSessionWith } from "./fixtures/fake-session.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -41,6 +41,8 @@ beforeEach(() => {
   workDir = join(root, "work");
   mkdirSync(workDir);
   writeFileSync(join(workDir, ".stale"), "von vorher");
+  mkdirSync(join(workDir, ".pnpm-store"));
+  writeFileSync(join(workDir, ".pnpm-store", "keep"), "cache");
 });
 afterEach(() => {
   delete process.env.FACTORY_CLAUDE_BIN;
@@ -59,6 +61,12 @@ const job = (prompt: string, extra: Partial<Job> = {}): Job => ({
 const fakeSession = () => fakeSessionWith({ GIT_CONFIG_GLOBAL: gitConfig });
 const runDev = (j: Job, s: ReturnType<typeof fakeSession>["session"]) => runDevJob(j, s, { workDir });
 
+describe("pnpm store", () => {
+  it("installs into the store on the work volume", () => {
+    expect(pnpmInstallArgs(workDir)).toEqual(["install", "--frozen-lockfile", "--store-dir", join(workDir, ".pnpm-store")]);
+  });
+});
+
 describe("dev role", () => {
   it("dev uploads bundle only when commits exist", async () => {
     const none = fakeSession();
@@ -66,6 +74,7 @@ describe("dev role", () => {
     expect(none.calls.finish).toEqual([{ status: "done", costUsd: 0.1234 }]);
     expect(none.calls.bundles).toHaveLength(0);
     expect(existsSync(join(workDir, ".stale"))).toBe(false);
+    expect(existsSync(join(workDir, ".pnpm-store", "keep"))).toBe(true);
 
     const some = fakeSession();
     await runDev(job("fixture=ok.jsonl commit=1"), some.session);

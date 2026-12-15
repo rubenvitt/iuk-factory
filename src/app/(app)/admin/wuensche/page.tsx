@@ -2,6 +2,7 @@ import { desc, eq, inArray } from "drizzle-orm";
 import { requireAdmin } from "@/auth";
 import { getDb } from "@/lib/db";
 import { jobs, requests, users } from "@/lib/db/schema";
+import { moduleTitles } from "@/lib/modules";
 import { WishTable } from "./_ui/WishTable";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 // shortcut: newest 500 requests; add paging once that is too few
 const LIMIT = 500;
 
-function loadWishes() {
+function loadWishes(titles: Record<string, string>) {
   const db = getDb();
   const rows = db
     .select({
@@ -37,7 +38,7 @@ function loadWishes() {
       .all()
       .map((j) => [j.requestId, j.id]),
   );
-  return rows.map((r) => ({ ...r, jobId: jobOf.get(r.id) ?? null }));
+  return rows.map((r) => ({ ...r, module: r.module && (titles[r.module] ?? r.module), jobId: jobOf.get(r.id) ?? null }));
 }
 
 export default async function AdminWishesPage() {
@@ -45,7 +46,7 @@ export default async function AdminWishesPage() {
   return (
     <>
       <h2>Alle Wünsche</h2>
-      <WishTable rows={loadWishes()} />
+      <WishTable rows={loadWishes(await moduleTitles())} />
     </>
   );
 }
