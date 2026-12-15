@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,20 +11,33 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd,
 
 let root: string;
 let workDir: string;
+let gitConfig: string;
 beforeEach(() => {
   process.env.FACTORY_CLAUDE_BIN = join(import.meta.dirname, "fixtures", "fake-claude.sh");
-  // the developer's global git config (commit signing) must not leak into the test repos
-  process.env.GIT_CONFIG_GLOBAL = "/dev/null";
   root = mkdtempSync(join(tmpdir(), "dev-test-"));
-  // origin: <root>/github/acme/suite.git with one commit on main
+  // GitHub stand-in: real https URLs (with and without token) are rewritten to local bare repos;
+  // the file also keeps the developer's global git config (commit signing) out of the test repos
+  gitConfig = join(root, "gitconfig");
+  const github = `file://${join(root, "github")}/`;
+  writeFileSync(
+    gitConfig,
+    `[url "${github}"]\n\tinsteadOf = https://github.com/\n\tinsteadOf = https://x-access-token:tok123@github.com/\n`,
+  );
+  process.env.GIT_CONFIG_GLOBAL = gitConfig;
+  // origin: <root>/github/acme/suite.git with one commit on main and a PR head at refs/pull/7/head
   const seed = join(root, "seed");
   mkdirSync(seed);
   git(seed, "init", "-q", "-b", "main");
   writeFileSync(join(seed, "README.md"), "hallo\n");
   git(seed, "add", ".");
   git(seed, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
+  git(seed, "switch", "-q", "-c", "bump");
+  writeFileSync(join(seed, "README.md"), "hallo 2\n");
+  git(seed, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "Bump");
   mkdirSync(join(root, "github", "acme"), { recursive: true });
-  git(root, "clone", "-q", "--bare", seed, join(root, "github", "acme", "suite.git"));
+  const bare = join(root, "github", "acme", "suite.git");
+  git(root, "clone", "-q", "--bare", seed, bare);
+  git(bare, "update-ref", "refs/pull/7/head", "refs/heads/bump");
   workDir = join(root, "work");
   mkdirSync(workDir);
   writeFileSync(join(workDir, ".stale"), "von vorher");
@@ -34,17 +47,17 @@ afterEach(() => {
   delete process.env.GIT_CONFIG_GLOBAL;
 });
 
-const job = (prompt: string): Job => ({
+const job = (prompt: string, extra: Partial<Job> = {}): Job => ({
   id: "job1",
   kind: "feature",
   payload: {},
   prompt,
   claude: { oauthToken: "t", maxTurns: 5, timeoutMin: 1, settings: {} },
   repo: "acme/suite",
+  ...extra,
 });
-const fakeSession = () => fakeSessionWith({ GIT_CONFIG_GLOBAL: "/dev/null" });
-const runDev = (j: Job, s: ReturnType<typeof fakeSession>["session"]) =>
-  runDevJob(j, s, { workDir, gitBase: `file://${join(root, "github")}` });
+const fakeSession = () => fakeSessionWith({ GIT_CONFIG_GLOBAL: gitConfig });
+const runDev = (j: Job, s: ReturnType<typeof fakeSession>["session"]) => runDevJob(j, s, { workDir });
 
 describe("dev role", () => {
   it("dev uploads bundle only when commits exist", async () => {
@@ -74,9 +87,19 @@ describe("dev role", () => {
     expect(calls.bundles).toHaveLength(0);
   });
 
+  it("leaves no clone token in the repo and fetches the PR head for a review", async () => {
+    const { session, calls } = fakeSession();
+    await runDev(job("fixture=ok.jsonl", { kind: "update_review", payload: { number: 7 }, cloneToken: "tok123" }), session);
+    expect(calls.finish).toEqual([{ status: "done", costUsd: 0.1234 }]);
+    const repo = join(workDir, "repo");
+    expect(readFileSync(join(repo, ".git", "config"), "utf8")).not.toContain("tok123");
+    expect(git(repo, "config", "--get", "remote.origin.url")).toBe("https://github.com/acme/suite.git");
+    expect(git(repo, "log", "-1", "--format=%s", "pr")).toBe("Bump");
+  });
+
   it("fails without running claude when the clone fails", async () => {
     const { session, calls } = fakeSession();
-    await runDev({ ...job("fixture=ok.jsonl"), repo: "acme/missing" }, session);
+    await runDev(job("fixture=ok.jsonl", { repo: "acme/missing" }), session);
     expect(calls.finish).toEqual([{ status: "failed", error: expect.stringContaining("Vorbereitung fehlgeschlagen") }]);
     expect(calls.lines).toHaveLength(0);
   });

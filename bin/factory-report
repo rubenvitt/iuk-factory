@@ -3,7 +3,10 @@
 // Der Worker setzt FACTORY_API_URL, FACTORY_WORKER_TOKEN und FACTORY_JOB_ID für den Claude-Prozess.
 // pr:     details = {prTitle: --title oder Zusammenfassung, prBody: Inhalt von --body-file}
 // review: details = {body: Inhalt von --body-file}
-import { readFileSync } from "node:fs";
+// --body-file nur bei pr und review und nur unterhalb des Arbeits- oder Temp-Verzeichnisses (Exit 77 sonst).
+import { readFileSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, relative } from "node:path";
 import { parseArgs } from "node:util";
 
 const OUTCOMES = ["resolved", "escalate", "no_action", "pr", "unclear", "infeasible", "review"];
@@ -26,15 +29,25 @@ if (!OUTCOMES.includes(outcome) || !summary?.trim() || rest.length) fail(USAGE);
 const { FACTORY_API_URL: api, FACTORY_WORKER_TOKEN: token, FACTORY_JOB_ID: job } = process.env;
 if (!api || !token || !job) fail("FACTORY_API_URL, FACTORY_WORKER_TOKEN und FACTORY_JOB_ID fehlen (nur innerhalb eines Jobs nutzbar).");
 
-let body;
-const file = parsed.values["body-file"];
-if (file) {
+// Only PR and review texts come from a file, and only from the working directory or the temp dir: the file
+// ends up in public PR text, so it must not be a way to post e.g. /proc/1/environ.
+function readBody(file) {
+  if (outcome !== "pr" && outcome !== "review") fail("--body-file gibt es nur für pr und review.");
+  let real;
   try {
-    body = readFileSync(file, "utf8");
+    real = realpathSync(file);
   } catch (e) {
     fail(`--body-file nicht lesbar: ${e.message}`, 66);
   }
+  const inside = (dir) => {
+    const rel = relative(realpathSync(dir), real);
+    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+  };
+  if (!inside(process.cwd()) && !inside(tmpdir())) fail("--body-file muss im Arbeitsverzeichnis oder im Temp-Verzeichnis liegen.", 77);
+  return readFileSync(real, "utf8");
 }
+const file = parsed.values["body-file"];
+const body = file ? readBody(file) : undefined;
 const details =
   outcome === "pr" ? { prTitle: parsed.values.title ?? summary, prBody: body ?? "" }
   : body !== undefined ? { body }

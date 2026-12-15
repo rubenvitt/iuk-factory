@@ -32,6 +32,7 @@ export const jobs = sqliteTable(
     payload: text("payload").notNull().default("{}"), // JSON
     result: text("result"), // JSON
     resumeAt: integer("resume_at"),
+    pauseCount: integer("pause_count").notNull().default(0),
     heartbeatAt: integer("heartbeat_at"),
     createdAt: integer("created_at").notNull(),
     startedAt: integer("started_at"),

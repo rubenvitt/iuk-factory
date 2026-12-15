@@ -38,6 +38,17 @@ describe("jobs", () => {
     expect(claimNext("dev", 5000)?.id).toBe(j.id);
   });
 
+  it("a job pauses at most three times, then fails", async () => {
+    const j = enqueue("feature", {});
+    for (let i = 1; i <= 3; i++) {
+      claimNext("dev", i * 1000);
+      expect((await finish(j.id, { status: "paused", resumeAt: i * 1000 + 1 }))?.status).toBe("paused");
+    }
+    claimNext("dev", 5000);
+    expect(await finish(j.id, { status: "paused", resumeAt: 6000 })).toMatchObject({ status: "failed", summary: "Limit-Pause zu oft" });
+    expect(getJob(j.id)?.status).toBe("failed");
+  });
+
   it("reaper fails stale running job", async () => {
     const hook = vi.fn(async () => {});
     registerFinishHook("update_sweep", hook);

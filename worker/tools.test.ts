@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -7,9 +7,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const bin = (name: string) => join(import.meta.dirname, "..", "bin", name);
-const exec = (file: string, args: string[], env: Record<string, string>) =>
+const exec = (file: string, args: string[], env: Record<string, string>, cwd?: string) =>
   new Promise<{ code: number; stdout: string; stderr: string }>((resolve) =>
-    execFile(file, args, { env: { PATH: process.env.PATH!, ...env } }, (err, stdout, stderr) =>
+    execFile(file, args, { cwd, env: { PATH: process.env.PATH!, ...env } }, (err, stdout, stderr) =>
       resolve({ code: err ? Number(err.code) : 0, stdout, stderr }),
     ),
   );
@@ -49,6 +49,7 @@ describe("factory-report", () => {
       FACTORY_API_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
       FACTORY_WORKER_TOKEN: "tok",
       FACTORY_JOB_ID: "j1",
+      TMPDIR: tmpdir(),
     };
     const ok = await exec(bin("factory-report"), ["pr", "Filter nach Fälligkeit", "--body-file", file], env);
     const bad = await exec(bin("factory-report"), ["merged", "x"], env);
@@ -60,5 +61,21 @@ describe("factory-report", () => {
       body: { outcome: "pr", summary: "Filter nach Fälligkeit", details: { prTitle: "Filter nach Fälligkeit", prBody: "Neuer Filter.\n" } },
     });
     expect(bad.code).toBe(64);
+  });
+
+  it("reads --body-file only for pr and review, and only below cwd or the temp dir", async () => {
+    const root = mkdtempSync(join(tmpdir(), "rep-"));
+    const [cwd, tmp, elsewhere] = ["cwd", "tmp", "elsewhere"].map((d) => join(root, d));
+    for (const d of [cwd, tmp, elsewhere]) mkdirSync(d);
+    for (const d of [cwd, tmp, elsewhere]) writeFileSync(join(d, "body.md"), "Text\n");
+    symlinkSync(join(elsewhere, "body.md"), join(cwd, "link.md"));
+    // no server: an accepted file fails later with 69 (API unreachable), a refused one before that
+    const env = { FACTORY_API_URL: "http://127.0.0.1:9", FACTORY_WORKER_TOKEN: "t", FACTORY_JOB_ID: "j", TMPDIR: tmp };
+    const report = (outcome: string, file: string) => exec(bin("factory-report"), [outcome, "x", "--body-file", file], env, cwd);
+    expect((await report("pr", join(cwd, "body.md"))).code).toBe(69);
+    expect((await report("review", join(tmp, "body.md"))).code).toBe(69);
+    expect((await report("pr", join(elsewhere, "body.md"))).code).toBe(77);
+    expect((await report("pr", join(cwd, "link.md"))).code).toBe(77);
+    expect((await report("resolved", join(cwd, "body.md"))).code).toBe(64);
   });
 });

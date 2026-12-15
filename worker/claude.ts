@@ -20,6 +20,7 @@ export type ClaudeOptions = {
 
 const HOUR_MS = 3_600_000;
 const KILL_GRACE_MS = 10_000;
+const HARD_RESOLVE_MS = 5_000;
 // The child never sees the worker's own environment (the ops container holds every factory secret).
 const PARENT_ENV = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR"];
 const EXTRA_ENV = /^(FACTORY_(API_URL|WORKER_TOKEN|JOB_ID)|GIT_[A-Z_]+)$/;
@@ -71,21 +72,26 @@ export function nextBerlinTime(text: string, now = Date.now()): number | null {
   return null;
 }
 
-const LIMIT_TEXT = /(hit|reached) your .*limit|limit reached/i;
+const LIMIT_TEXT = /(hit|reached) your .*limit/i;
 const RESETS = /resets? (?:at )?([0-9:apm\s]+)/i;
+// early retries of a 429 can be a short burst; a subscription limit keeps failing
+const MIN_RETRY_ATTEMPT = 3;
 
 /**
- * Subscription limit in a stream-json line: an `api_retry` event of category `rate_limit`, or an error result
- * saying "You've hit your … limit · resets 3:45pm" or carrying `api_error: "rate_limit"`. The exact shapes are
- * undocumented, so the checks look at the whole serialised line. Unknown reset time → now + 1 h.
+ * Subscription limit in a stream-json line: an `api_retry` event with `error: "rate_limit"` or status 429 from the
+ * third attempt on, or a result whose `result` text says "You've hit your … limit · resets 3:45pm" or that carries
+ * `api_error: "rate_limit"`. Only these fields count: tool output elsewhere in the line may quote anything.
+ * The shapes are undocumented. Unknown reset time → now + 1 h.
  */
 export function detectRateLimit(line: object, now = Date.now()): { resetAt: number } | null {
   const o = line as Record<string, unknown>;
-  const text = JSON.stringify(o);
-  const hit =
-    (o.type === "system" && o.subtype === "api_retry" && /rate_limit/i.test(text)) ||
-    (o.type === "result" && o.is_error === true && (LIMIT_TEXT.test(text) || /rate_limit/i.test(String(o.api_error ?? ""))));
-  if (!hit) return null;
+  let text = "";
+  if (o.type === "system" && o.subtype === "api_retry") {
+    if (!(o.error === "rate_limit" || o.error_status === 429) || Number(o.attempt) < MIN_RETRY_ATTEMPT) return null;
+  } else if (o.type === "result") {
+    text = typeof o.result === "string" ? o.result : "";
+    if (!LIMIT_TEXT.test(text) && o.api_error !== "rate_limit") return null;
+  } else return null;
   const reset = RESETS.exec(text)?.[1];
   return { resetAt: (reset && nextBerlinTime(reset, now)) || now + HOUR_MS };
 }
@@ -115,9 +121,15 @@ export function runClaude(o: ClaudeOptions): Promise<ClaudeResult> {
     }
   };
   let killTimer: NodeJS.Timeout | undefined;
+  let hardTimer: NodeJS.Timeout | undefined;
+  // a process that left the group could still hold stdout open; resolve anyway shortly after SIGKILL
+  const kill = () => {
+    signal("SIGKILL");
+    hardTimer ??= setTimeout(() => finalize(), HARD_RESOLVE_MS);
+  };
   const terminate = () => {
     signal("SIGTERM");
-    killTimer ??= setTimeout(() => signal("SIGKILL"), KILL_GRACE_MS);
+    killTimer ??= setTimeout(kill, KILL_GRACE_MS);
   };
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -143,12 +155,19 @@ export function runClaude(o: ClaudeOptions): Promise<ClaudeResult> {
     if (!rateLimit && event && (rateLimit = detectRateLimit(event))) terminate();
   });
 
-  return new Promise((resolve) => {
-    let spawnError: Error | undefined;
-    child.on("error", (e) => (spawnError = e));
-    child.on("close", (code) => {
+  let exitCode: number | null = null;
+  let spawnError: Error | undefined;
+  let finalize: () => void = () => {};
+  const finished = new Promise<ClaudeResult>((resolve) => {
+    let done = false;
+    finalize = () => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
       clearTimeout(killTimer);
+      clearTimeout(hardTimer);
+      child.stdout.destroy();
+      child.stderr.destroy();
       rmSync(dir, { recursive: true, force: true });
       const costUsd = typeof result?.total_cost_usd === "number" ? result.total_cost_usd : undefined;
       const withCost = costUsd === undefined ? {} : { costUsd };
@@ -156,7 +175,18 @@ export function runClaude(o: ClaudeOptions): Promise<ClaudeResult> {
       if (timedOut) return resolve({ kind: "timeout", message: `Zeitlimit von ${o.timeoutMin} min überschritten`, ...withCost });
       if (result && result.is_error === false) return resolve({ kind: "ok", ...withCost });
       const why = spawnError?.message || String(result?.result ?? result?.subtype ?? "") || stderr.trim();
-      resolve({ kind: "error", message: `claude endete mit Code ${code}${why ? `: ${why}` : ""}`, ...withCost });
-    });
+      resolve({ kind: "error", message: `claude endete mit Code ${exitCode}${why ? `: ${why}` : ""}`, ...withCost });
+    };
   });
+  child.on("error", (e) => {
+    spawnError = e;
+    finalize();
+  });
+  // claude is gone: whatever it left behind in its group (background shells) goes too, so stdout can close
+  child.on("exit", (code) => {
+    exitCode = code;
+    kill();
+  });
+  child.on("close", () => finalize());
+  return finished;
 }

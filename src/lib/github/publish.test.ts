@@ -276,4 +276,35 @@ describe("finish hooks", () => {
     expect(url).toBe("https://api.github.com/repos/o/suite/issues/12/comments");
     expect(JSON.parse(String(init?.body)).body).toMatch(/^Sieht gut aus\n\nDetails/);
   });
+
+  it("refuses to publish secrets in title, body or diff", async () => {
+    setSetting("claude_oauth_token", "oauth-very-secret-123");
+    const cases: [object, (d: string) => void][] = [
+      [{ prTitle: "T", prBody: "Token: sk-ant-oat01-abcdef" }, (d) => writeFileSync(join(d, "a.ts"), "export {};\n")],
+      [{ prTitle: "ghp_abc123", prBody: "B" }, (d) => writeFileSync(join(d, "b.ts"), "export {};\n")],
+      [{ prTitle: "T", prBody: "B" }, (d) => writeFileSync(join(d, "c.ts"), "const t = 'oauth-very-secret-123';\n")],
+      [{ prTitle: "T", prBody: "B" }, (d) => writeFileSync(join(d, "d.md"), "github_pat_11ABC\n")],
+    ];
+    for (const [details, change] of cases) {
+      const job = runningFeatureJob(details);
+      makeBundle(job.id, change);
+      git(work, "checkout", "-q", "refs/heads/main");
+      await finish(job.id, { status: "done" });
+      const done = getJob(job.id)!;
+      expect(done.outcome).toBe("publish_failed");
+      expect(done.summary).toMatch(/Geheimnis/);
+      expect(done.summary).not.toMatch(/oauth-very-secret|abcdef|abc123|11ABC/);
+    }
+    expect(remoteBranches()).toBe("");
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/pulls"))).toBe(false);
+  });
+
+  it("an unchanged line mentioning a token pattern does not block", async () => {
+    git(work, "checkout", "-q", "main");
+    commit("doku", (d) => writeFileSync(join(d, "TOKENS.md"), "Präfixe: ghs_ und ghp_\n"));
+    git(work, "push", "-q", remote, "main");
+    const job = runningFeatureJob({ prTitle: "T", prBody: "B" });
+    makeBundle(job.id, (d) => writeFileSync(join(d, "TOKENS.md"), "Präfixe: ghs_ und ghp_\nweitere Zeile\n"));
+    expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7" });
+  });
 });

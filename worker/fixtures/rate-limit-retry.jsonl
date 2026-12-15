@@ -1,2 +1,4 @@
 {"type":"system","subtype":"init","session_id":"s2","cwd":"/work/repo","tools":["Bash"],"model":"claude-opus-5-5","permissionMode":"dontAsk"}
 {"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":60000,"error_status":429,"error":"rate_limit","session_id":"s2"}
+{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":60000,"error_status":429,"error":"rate_limit","session_id":"s2"}
+{"type":"system","subtype":"api_retry","attempt":3,"max_retries":10,"retry_delay_ms":60000,"error_status":429,"error":"rate_limit","session_id":"s2"}

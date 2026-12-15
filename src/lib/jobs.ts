@@ -1,4 +1,4 @@
-import { and, asc, eq, lt, lte, or } from "drizzle-orm";
+import { and, asc, eq, lt, lte, or, sql } from "drizzle-orm";
 import { ensureHooksRegistered } from "./hooks";
 import { getDb, newId } from "./db";
 import { jobs, requests } from "./db/schema";
@@ -15,6 +15,7 @@ export type FinishInput = {
 };
 
 const STALE_MS = 10 * 60_000;
+const MAX_PAUSES = 3;
 
 export const roleOf = (kind: JobRow["kind"]): Role => (kind === "ops" ? "ops" : "dev");
 
@@ -95,7 +96,16 @@ const runningJob = (id: string) => and(eq(jobs.id, id), eq(jobs.status, "running
 export async function finish(id: string, input: FinishInput, now = Date.now()): Promise<JobRow | null> {
   if (input.status === "paused") {
     if (input.resumeAt === undefined) throw new Error("resumeAt fehlt");
-    return getDb().update(jobs).set({ status: "paused", resumeAt: input.resumeAt }).where(runningJob(id)).returning().get() ?? null;
+    // a limit that never lifts (or a misdetection) must not park the job forever
+    if ((getJob(id)?.pauseCount ?? 0) >= MAX_PAUSES) return finish(id, { status: "failed", summary: "Limit-Pause zu oft" }, now);
+    return (
+      getDb()
+        .update(jobs)
+        .set({ status: "paused", resumeAt: input.resumeAt, pauseCount: sql`${jobs.pauseCount} + 1` })
+        .where(runningJob(id))
+        .returning()
+        .get() ?? null
+    );
   }
   const set: Partial<JobRow> = { status: input.status, finishedAt: now };
   if (input.outcome !== undefined) set.outcome = input.outcome;

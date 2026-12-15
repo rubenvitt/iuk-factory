@@ -1,6 +1,7 @@
 import { sign } from "node:crypto";
 import { getSetting, isSet } from "@/lib/settings";
 
+const GITHUB_TIMEOUT_MS = 30_000;
 const API = "https://api.github.com";
 const HEADERS = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
 
@@ -44,6 +45,7 @@ export async function installationToken(opts: { repo?: string; permissions?: Rec
   if (opts.repo) body.repositories = [opts.repo.split("/")[1]]; // the API takes repo names without owner
   if (opts.permissions) body.permissions = opts.permissions;
   const res = await fetch(`${API}/app/installations/${installation}/access_tokens`, {
+    signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
     method: "POST",
     headers: { ...HEADERS, Authorization: `Bearer ${appJwt()}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -71,6 +73,8 @@ export async function gh<T = unknown>(
   const repo = /^\/repos\/([^/]+\/[^/]+)\//.exec(path)?.[1];
   const token = await installationToken(repo ? { repo, permissions } : {});
   const res = await fetch(`${API}${path}`, {
+    // a hanging GitHub must not stall the scheduler or a finish hook
+    signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
     ...init,
     headers: { ...HEADERS, Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...init.headers },
   });

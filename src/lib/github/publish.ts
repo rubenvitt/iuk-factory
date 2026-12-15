@@ -86,7 +86,11 @@ const FACTORY_IDENTITY = {
  * factory identity on top of its merge base with the real `refs/heads/main`. The agent's own commits, messages and
  * authors never leave the server. `paths` is the squashed commit's tree diff (renames as delete + add).
  */
-async function squashBundle(bundle: string, repo: string, message: string): Promise<{ dir: string; commit: string; paths: string[] }> {
+async function squashBundle(
+  bundle: string,
+  repo: string,
+  message: string,
+): Promise<{ dir: string; base: string; commit: string; paths: string[] }> {
   const jobId = basename(bundle, ".bundle");
   const ref = `refs/factory/${jobId}`;
   const dir = mirrorDir(repo);
@@ -104,7 +108,7 @@ async function squashBundle(bundle: string, repo: string, message: string): Prom
     await gitWith(FACTORY_IDENTITY, dir, "commit-tree", "--no-gpg-sign", `${ref}^{tree}`, "-p", base, "-m", message)
   ).trim();
   const out = await git(dir, "diff", "--name-only", "--no-renames", "-z", base, commit);
-  return { dir, commit, paths: out.split("\0").filter(Boolean) };
+  return { dir, base, commit, paths: out.split("\0").filter(Boolean) };
 }
 
 /** Paths the job's PR would change, i.e. the squashed bundle against its merge base with main. */
@@ -124,6 +128,28 @@ function scrubRequester(job: JobRow, text: string): string {
   return out;
 }
 
+const SECRET_PATTERNS = [/sk-ant-/, /ghs_/, /ghp_/, /github_pat_/];
+
+/** What kind of secret a text holds (never the secret itself), or null. */
+function secretIn(...texts: string[]): string | null {
+  const known = [getSetting("claude_oauth_token"), process.env.FACTORY_WORKER_TOKEN_OPS, process.env.FACTORY_WORKER_TOKEN_DEV, process.env.FACTORY_SECRET_KEY];
+  for (const text of texts) {
+    if (known.some((k) => k && k.length >= 8 && text.includes(k))) return "Token der Factory";
+    const hit = SECRET_PATTERNS.find((p) => p.test(text));
+    if (hit) return `Muster ${hit.source}`;
+  }
+  return null;
+}
+
+/** Lines the squashed commit adds; context and removed lines may mention anything that is already public. */
+async function addedLines(dir: string, base: string, commit: string): Promise<string> {
+  const diff = await git(dir, "diff", "-U0", "--no-color", "--no-ext-diff", base, commit);
+  return diff
+    .split("\n")
+    .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
+    .join("\n");
+}
+
 const FOOTER = (jobId: string) => `Erstellt von der IUK-Factory (Job ${jobId}).`;
 
 /** Squashes the job's bundle, checks it against the protected paths, pushes it as `factory/<jobId>` and opens a PR. */
@@ -136,10 +162,12 @@ export async function publishBundle(job: JobRow): Promise<{ prUrl: string } | { 
   const title = scrubRequester(job, String(details.prTitle || job.summary || "Änderung der IUK-Factory"));
   const body = `${scrubRequester(job, String(details.prBody ?? ""))}\n\n---\n${FOOTER(job.id)}`;
 
-  const { dir, commit, paths } = await squashBundle(bundlePath(job.id), repo, `${title}\n\n${FOOTER(job.id)}`);
+  const { dir, base, commit, paths } = await squashBundle(bundlePath(job.id), repo, `${title}\n\n${FOOTER(job.id)}`);
   if (!paths.length) throw new NoChangesError();
   const rejected = violations(paths, protectedGlobs());
   if (rejected.length) return { rejected };
+  const secret = secretIn(title, body, await addedLines(dir, base, commit));
+  if (secret) throw new Error(`Geheimnis im Ergebnis (${secret}), nichts veröffentlicht`);
 
   const pushToken = await installationToken({ repo, permissions: { contents: "write" } });
   await git(dir, "push", "-q", remoteUrl(repo, pushToken), `${commit}:refs/heads/${branch}`);
@@ -183,6 +211,12 @@ export async function onUpdateReviewFinished(job: JobRow): Promise<void> {
   if (job.status !== "done" || !job.summary) return;
   const details = resultOf(job).details ?? {};
   const body = [job.summary, details.body].filter(Boolean).join("\n\n");
+  const secret = secretIn(body);
+  if (secret) {
+    job.outcome = "publish_failed";
+    job.summary = `Kommentar nicht gesendet: Geheimnis im Ergebnis (${secret})`;
+    return;
+  }
   try {
     await commentOnPr(jobRepo(job), Number(payloadOf(job).number), `${body}\n\n---\nErstellt von der IUK-Factory (Job ${job.id}).`);
   } catch (e) {

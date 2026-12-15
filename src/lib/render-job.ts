@@ -24,11 +24,19 @@ const MAX_ALERT_BODY = 2_000;
 
 // `//` = absolute path; a single `/` would anchor at the directory of the --settings file.
 const OPS_ALLOW = ["Bash(iuk-act *)", "Bash(factory-report *)", "Read(//runbooks/**)", "Grep", "Glob"];
-// Read is allowed everywhere by default; /proc/1/environ would hand out the worker's env (the whole factory env file).
-const OPS_DENY = ["Read(//proc/**)", "Read(//sys/**)"];
+// Read is allowed everywhere by default (deny beats allow, so "only the runbooks" needs a deny list): /proc/1/environ
+// would hand out the worker's env, the rest is code, config and the job's temp files.
+const OPS_DENY = ["proc", "sys", "home", "app", "tmp", "etc", "data", "run"].map((d) => `Read(//${d}/**)`);
 // dontAsk refuses everything not allowed; deny beats allow, the server-side path check is the real lock.
 const DEV_ALLOW = ["Bash", "Edit", "Write", "Read", "Grep", "Glob", "WebFetch", "WebSearch"];
 
+/** Removes a closing fence tag, so data cannot end its own fence and pose as instructions. */
+function unfence(text: string, tag: string): string {
+  const re = new RegExp(`</${tag}>`, "gi");
+  // until stable: removing "</me</meldungen>ldungen>" once would leave a fresh closing tag
+  for (let prev = ""; prev !== text; ) [prev, text] = [text, text.replace(re, "")];
+  return text;
+}
 const berlin = (ms: number) => new Date(ms).toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
 
 function opsVars(job: JobRow): Record<string, string> {
@@ -43,11 +51,12 @@ function opsVars(job: JobRow): Record<string, string> {
     .limit(MAX_ALERTS)
     .all()
     .reverse();
+  const alertText = rows
+    .map((a) => `[${berlin(a.receivedAt)}] ${a.source}${a.title ? `: ${a.title}` : ""}\n${a.body.slice(0, MAX_ALERT_BODY)}`)
+    .join("\n\n");
   return {
-    incident: inc ? `${inc.title}\nQuelle: ${inc.source} · seit ${berlin(inc.createdAt)} · Vorfall ${inc.id}` : "",
-    alerts: rows
-      .map((a) => `[${berlin(a.receivedAt)}] ${a.source}${a.title ? `: ${a.title}` : ""}\n${a.body.slice(0, MAX_ALERT_BODY)}`)
-      .join("\n\n"),
+    incident: inc ? unfence(`${inc.title}\nQuelle: ${inc.source} · seit ${berlin(inc.createdAt)} · Vorfall ${inc.id}`, "meldungen") : "",
+    alerts: unfence(alertText, "meldungen"),
   };
 }
 
@@ -55,7 +64,7 @@ function opsVars(job: JobRow): Record<string, string> {
 function featureVars(job: JobRow): Record<string, string> {
   if (!job.requestId) return {};
   const req = getDb().select().from(requests).where(eq(requests.id, job.requestId)).get();
-  return req ? { request: `${req.title}\n\n${req.description}`, module: req.module ?? "" } : {};
+  return req ? { request: unfence(`${req.title}\n\n${req.description}`, "wunsch"), module: req.module ?? "" } : {};
 }
 
 function prVars(payload: Record<string, unknown>): Record<string, string> {

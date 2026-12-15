@@ -30,6 +30,16 @@ export function workerToken(role: Role, env: Record<string, string | undefined>)
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const BATCH_LINES = 200;
+// the API takes ≤ 10 MB per POST; a single tool result (a whole file) must not block a batch
+const MAX_LINE_BYTES = 256 * 1024;
+const TRUNCATED_HEAD_CHARS = 16 * 1024;
+// a web restart (rollout) takes about a minute: 8 tries with backoff capped at 30 s span ~90 s
+const ATTEMPTS = 8;
+const MAX_BACKOFF_MS = 30_000;
+// finish waits this long for the transcript tail before it gives up on it
+const TAIL_MS = 180_000;
+
+const backoff = (attempt: number, retryMs: number) => Math.min(retryMs * 2 ** (attempt - 1), MAX_BACKOFF_MS);
 
 class HttpError extends Error {
   status: number;
@@ -39,53 +49,67 @@ class HttpError extends Error {
   }
 }
 
-/** POST with three tries on network errors and 5xx; 4xx is final. */
-async function post(url: string, token: string, body: BodyInit, type: string): Promise<void> {
+/** POST with retries on network errors and 5xx; 4xx is final. */
+async function post(url: string, token: string, body: BodyInit, type: string, retryMs: number): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
       const res = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": type }, body });
       if (res.ok) return;
       throw new HttpError(res.status, `${url}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
     } catch (e) {
-      if ((e instanceof HttpError && e.status < 500) || attempt >= 3) throw e;
-      await sleep(2_000 * attempt);
+      if ((e instanceof HttpError && e.status < 500) || attempt >= ATTEMPTS) throw e;
+      await sleep(backoff(attempt, retryMs));
     }
   }
 }
 
+function capLine(line: string): string {
+  const bytes = Buffer.byteLength(line);
+  if (bytes <= MAX_LINE_BYTES) return line;
+  return JSON.stringify({ type: "factory_truncated", originalBytes: bytes, head: line.slice(0, TRUNCATED_HEAD_CHARS) });
+}
+
 /** Starts transcript batching (every 2 s) and heartbeats (every 60 s) right at claim time. */
-export function openSession(apiUrl: string, token: string, jobId: string): Session {
+export function openSession(apiUrl: string, token: string, jobId: string, opts: { retryMs?: number } = {}): Session {
+  const retryMs = opts.retryMs ?? 1_000;
   const url = (p: string) => `${apiUrl}/api/worker/jobs/${jobId}/${p}`;
+  const send = (p: string, body: BodyInit, type: string) => post(url(p), token, body, type, retryMs);
   const lines: string[] = [];
-  let chain = Promise.resolve();
-  const flush = () =>
-    (chain = chain.then(async () => {
-      while (lines.length) {
-        const batch = lines.splice(0, BATCH_LINES);
-        try {
-          await post(url("transcript"), token, `${batch.join("\n")}\n`, "application/x-ndjson");
-        } catch (e) {
-          // keep the lines for the next tick unless the API refused them for good (e.g. 413)
-          if (!(e instanceof HttpError && e.status < 500)) lines.unshift(...batch);
-          console.error(`Transkript für Job ${jobId} nicht übertragen: ${(e as Error).message}`);
-          return;
-        }
+
+  /** Sends what is buffered; true when the buffer is empty afterwards. Concurrent calls share one drain. */
+  const drain = async (): Promise<boolean> => {
+    while (lines.length) {
+      const batch = lines.splice(0, BATCH_LINES);
+      try {
+        await send("transcript", `${batch.join("\n")}\n`, "application/x-ndjson");
+      } catch (e) {
+        console.error(`Transkript für Job ${jobId} nicht übertragen: ${(e as Error).message}`);
+        // refused for good (4xx): drop this batch, keep going; otherwise keep it for the next try
+        if (e instanceof HttpError && e.status < 500) continue;
+        lines.unshift(...batch);
+        return false;
       }
-    }));
+    }
+    return true;
+  };
+  let inFlight: Promise<boolean> | null = null;
+  const flush = () => (inFlight ??= drain().finally(() => (inFlight = null)));
+
   const tick = setInterval(flush, 2_000);
   // an empty transcript POST is the heartbeat
   const beat = setInterval(() => {
-    post(url("transcript"), token, "", "application/x-ndjson").catch((e) => console.error(`Heartbeat fehlgeschlagen: ${e.message}`));
+    send("transcript", "", "application/x-ndjson").catch((e) => console.error(`Heartbeat fehlgeschlagen: ${e.message}`));
   }, 60_000);
   return {
     env: { FACTORY_API_URL: apiUrl, FACTORY_WORKER_TOKEN: token, FACTORY_JOB_ID: jobId },
-    onLine: (line) => void lines.push(line),
-    uploadBundle: async (file) => post(url("bundle"), token, await openAsBlob(file), "application/octet-stream"),
+    onLine: (line) => void lines.push(capLine(line)),
+    uploadBundle: async (file) => send("bundle", await openAsBlob(file), "application/octet-stream"),
     async finish(body) {
       clearInterval(tick);
       clearInterval(beat);
-      await flush();
-      await post(url("finish"), token, JSON.stringify(body), "application/json");
+      const deadline = Date.now() + TAIL_MS;
+      for (let attempt = 1; !(await flush()) && Date.now() < deadline; attempt++) await sleep(backoff(attempt, retryMs));
+      await send("finish", JSON.stringify(body), "application/json");
     },
   };
 }

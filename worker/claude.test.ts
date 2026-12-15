@@ -71,6 +71,14 @@ describe("runClaude", () => {
     expect(r).toMatchObject({ kind: "error", message: expect.stringContaining("3") });
   });
 
+  it("kills leftover grandchildren when claude exits", async () => {
+    const pidFile = join(dir, "bg.pid");
+    const { r } = await run(`fixture=ok.jsonl bg=${pidFile}`);
+    expect(r.kind).toBe("ok");
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    expect(() => process.kill(pid, 0)).toThrow();
+  });
+
   it("stops at the first rate limit event", async () => {
     const t0 = Date.now();
     const { r } = await run("fixture=rate-limit-retry.jsonl sleep=30");
@@ -83,10 +91,16 @@ describe("runClaude", () => {
 describe("detectRateLimit", () => {
   const now = Date.parse("2026-12-15T13:00:00Z"); // 14:00 in Berlin
 
-  it("matches api_retry with rate_limit, unknown reset → now + 1 h", () => {
-    const [, retry] = fixtureLines("rate-limit-retry.jsonl");
-    expect(detectRateLimit(retry, now)).toEqual({ resetAt: now + 3_600_000 });
-    expect(detectRateLimit({ type: "system", subtype: "api_retry", error: "overloaded" }, now)).toBeNull();
+  it("matches api_retry with rate_limit from the third attempt, unknown reset → now + 1 h", () => {
+    const [, first, second, third] = fixtureLines("rate-limit-retry.jsonl");
+    expect(detectRateLimit(first, now)).toBeNull();
+    expect(detectRateLimit(second, now)).toBeNull();
+    expect(detectRateLimit(third, now)).toEqual({ resetAt: now + 3_600_000 });
+    expect(detectRateLimit({ type: "system", subtype: "api_retry", attempt: 3, error_status: 429 }, now)).toEqual({ resetAt: now + 3_600_000 });
+  });
+
+  it("ignores limit wording outside the result text and other limits", () => {
+    for (const line of fixtureLines("false-positives.jsonl")) expect(detectRateLimit(line, now)).toBeNull();
   });
 
   it("matches a limit result and parses the reset time in Europe/Berlin", () => {

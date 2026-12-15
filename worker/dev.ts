@@ -18,7 +18,7 @@ const redact = (s: string) => s.replace(/x-access-token:[^@\s]*@/g, "x-access-to
 
 async function sh(cwd: string, cmd: string, ...args: string[]): Promise<string> {
   try {
-    const env = { ...process.env, ...IDENTITY, GIT_TERMINAL_PROMPT: "0" };
+    const env: NodeJS.ProcessEnv = { ...process.env, ...IDENTITY, GIT_TERMINAL_PROMPT: "0" };
     // the image sets NODE_ENV=production for `web`; setup should see what the agent sees (no NODE_ENV)
     delete env.NODE_ENV;
     return (await run(cmd, args, { cwd, env, maxBuffer: 64 << 20 })).stdout;
@@ -28,8 +28,8 @@ async function sh(cwd: string, cmd: string, ...args: string[]): Promise<string> 
   }
 }
 
-function cloneUrl(gitBase: string, repo: string, token?: string): string {
-  const url = new URL(`${gitBase}/${repo}.git`);
+function cloneUrl(repo: string, token?: string): string {
+  const url = new URL(`https://github.com/${repo}.git`);
   if (token) {
     url.username = "x-access-token";
     url.password = token;
@@ -37,12 +37,21 @@ function cloneUrl(gitBase: string, repo: string, token?: string): string {
   return url.href;
 }
 
-/** Fresh clone on branch `factory/<jobId>`, LFS media, dependencies when the repo is a pnpm project. */
-async function prepare(job: Job, workDir: string, gitBase: string): Promise<string> {
+/**
+ * Fresh clone of `main` on branch `factory/<jobId>`, LFS media, dependencies when the repo is a pnpm project.
+ * The clone token is used here only: for a review the PR head is fetched as local branch `pr` first, then the
+ * remote loses the token, so the agent never finds it in `.git/config`.
+ */
+async function prepare(job: Job, workDir: string): Promise<string> {
   mkdirSync(workDir, { recursive: true });
   for (const entry of readdirSync(workDir)) rmSync(join(workDir, entry), { recursive: true, force: true });
   const repo = join(workDir, "repo");
-  await sh(workDir, "git", "clone", "-q", "--depth", "50", cloneUrl(gitBase, job.repo ?? "", job.cloneToken), repo);
+  const name = job.repo ?? "";
+  await sh(workDir, "git", "clone", "-q", "--depth", "50", "--branch", "main", cloneUrl(name, job.cloneToken), repo);
+  const pr = (job.payload as { number?: unknown } | null)?.number;
+  if (job.kind === "update_review" && Number.isInteger(pr))
+    await sh(repo, "git", "fetch", "-q", "--depth", "50", "origin", `pull/${pr}/head:pr`);
+  await sh(repo, "git", "remote", "set-url", "origin", cloneUrl(name));
   await sh(repo, "git", "lfs", "pull");
   await sh(repo, "git", "switch", "-q", "-c", `factory/${job.id}`);
   await sh(repo, "git", "config", "user.name", IDENTITY.GIT_AUTHOR_NAME);
@@ -59,11 +68,11 @@ async function prepare(job: Job, workDir: string, gitBase: string): Promise<stri
 export async function runDevJob(
   job: Job,
   session: Session,
-  opts: { workDir: string; gitBase?: string } = { workDir: "/work" },
+  opts: { workDir: string } = { workDir: "/work" },
 ): Promise<void> {
   let repo: string;
   try {
-    repo = await prepare(job, opts.workDir, opts.gitBase ?? "https://github.com");
+    repo = await prepare(job, opts.workDir);
   } catch (e) {
     return session.finish({ status: "failed", error: `Vorbereitung fehlgeschlagen: ${(e as Error).message}` });
   }
