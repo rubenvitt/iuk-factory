@@ -1,11 +1,13 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openTestDb, setDbForTests } from "@/lib/db";
-import { claimNext, enqueue, getJob } from "@/lib/jobs";
+import { claimNext, enqueue, getJob, resetHooksForTests } from "@/lib/jobs";
 import { setSetting } from "@/lib/settings";
+import { POST as bundle } from "./jobs/[id]/bundle/route";
+import { POST as report } from "./jobs/[id]/report/route";
 import { GET as next } from "./next/route";
 import { POST as transcript } from "./jobs/[id]/transcript/route";
 import { POST as finishRoute } from "./jobs/[id]/finish/route";
@@ -26,7 +28,8 @@ describe("worker routes", () => {
   });
   afterEach(() => {
     setDbForTests(undefined);
-    for (const k of ["SECRET_KEY", "DATA_DIR", "WORKER_TOKEN_OPS", "WORKER_TOKEN_DEV", "POLL_TIMEOUT_MS"])
+    resetHooksForTests();
+    for (const k of ["SECRET_KEY", "DATA_DIR", "WORKER_TOKEN_OPS", "WORKER_TOKEN_DEV", "POLL_TIMEOUT_MS", "MAX_TRANSCRIPT_BYTES", "MAX_BUNDLE_BYTES"])
       delete process.env[`FACTORY_${k}`];
   });
 
@@ -75,5 +78,34 @@ describe("worker routes", () => {
     claimNext("dev", 10);
     await finishRoute(post(JSON.stringify({ status: "failed", error: "kaputt" })), ctx(j.id));
     expect(getJob(j.id)).toMatchObject({ status: "failed", summary: "kaputt", outcome: "error" });
+  });
+
+  it("next returns 401 without token", async () => {
+    expect((await next(new Request("http://x/api/worker/next?role=dev"))).status).toBe(401);
+  });
+
+  it("oversize transcript is rejected with 413", async () => {
+    process.env.FACTORY_MAX_TRANSCRIPT_BYTES = "5";
+    const j = enqueue("feature", {});
+    claimNext("dev");
+    expect((await transcript(post("123456789"), ctx(j.id))).status).toBe(413);
+  });
+
+  it("oversize bundle is rejected with 413 and leaves no file", async () => {
+    process.env.FACTORY_MAX_BUNDLE_BYTES = "5";
+    const j = enqueue("feature", {});
+    claimNext("dev");
+    expect((await bundle(post("123456789"), ctx(j.id))).status).toBe(413);
+    expect(existsSync(join(process.env.FACTORY_DATA_DIR!, "bundles", `${j.id}.bundle`))).toBe(false);
+    process.env.FACTORY_MAX_BUNDLE_BYTES = "50";
+    expect((await bundle(post("1234"), ctx(j.id))).status).toBe(204);
+  });
+
+  it("finish and report on a non-running job return 409", async () => {
+    const j = enqueue("feature", {});
+    claimNext("dev");
+    expect((await finishRoute(post(JSON.stringify({ status: "done" })), ctx(j.id))).status).toBe(204);
+    expect((await finishRoute(post(JSON.stringify({ status: "done" })), ctx(j.id))).status).toBe(409);
+    expect((await report(post(JSON.stringify({ outcome: "a", summary: "b" })), ctx(j.id))).status).toBe(409);
   });
 });

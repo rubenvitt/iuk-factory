@@ -25,6 +25,11 @@ export function registerFinishHook(kind: JobRow["kind"], fn: Hook): void {
   hooks.set(kind, [...(hooks.get(kind) ?? []), fn]);
 }
 
+/** Test seam: drop all registered hooks. */
+export function resetHooksForTests(): void {
+  hooks.clear();
+}
+
 export function getJob(id: string): JobRow | undefined {
   return getDb().select().from(jobs).where(eq(jobs.id, id)).get();
 }
@@ -82,19 +87,21 @@ export function pause(id: string, resumeAt: number): void {
   getDb().update(jobs).set({ status: "paused", resumeAt }).where(eq(jobs.id, id)).run();
 }
 
-export async function finish(id: string, input: FinishInput, now = Date.now()): Promise<JobRow> {
+const runningJob = (id: string) => and(eq(jobs.id, id), eq(jobs.status, "running"));
+
+/** Only a running job can finish; returns null (no hooks) for any other state. */
+export async function finish(id: string, input: FinishInput, now = Date.now()): Promise<JobRow | null> {
   if (input.status === "paused") {
     if (input.resumeAt === undefined) throw new Error("resumeAt fehlt");
-    pause(id, input.resumeAt);
-    return getJob(id)!;
+    return getDb().update(jobs).set({ status: "paused", resumeAt: input.resumeAt }).where(runningJob(id)).returning().get() ?? null;
   }
   const set: Partial<JobRow> = { status: input.status, finishedAt: now };
   if (input.outcome !== undefined) set.outcome = input.outcome;
   if (input.summary !== undefined) set.summary = input.summary;
   if (input.costUsd !== undefined) set.costUsd = input.costUsd;
   if (input.result !== undefined) set.result = JSON.stringify(input.result);
-  const job = getDb().update(jobs).set(set).where(eq(jobs.id, id)).returning().get();
-  if (!job) throw new Error(`Job ${id} nicht gefunden`);
+  const job = getDb().update(jobs).set(set).where(runningJob(id)).returning().get();
+  if (!job) return null;
 
   ensureHooksRegistered();
   const before = job.outcome;
@@ -120,11 +127,20 @@ export async function reapStale(now = Date.now()): Promise<number> {
 }
 
 /** Long-poll: retry claimNext every `intervalMs` until `timeoutMs` has passed. */
-export async function claimWithWait(role: Role, timeoutMs = 25_000, intervalMs = 1_000): Promise<JobRow | null> {
+export async function claimWithWait(
+  role: Role,
+  timeoutMs = 25_000,
+  intervalMs = 1_000,
+  signal?: AbortSignal,
+): Promise<JobRow | null> {
   const end = Date.now() + timeoutMs;
   for (;;) {
+    if (signal?.aborted) return null;
     const job = claimNext(role);
     if (job || Date.now() + intervalMs > end) return job;
-    await new Promise((r) => setTimeout(r, intervalMs));
+    await new Promise((r) => {
+      const t = setTimeout(r, intervalMs);
+      signal?.addEventListener("abort", () => { clearTimeout(t); r(null); }, { once: true });
+    });
   }
 }

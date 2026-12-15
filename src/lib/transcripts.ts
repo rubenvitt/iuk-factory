@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, createWriteStream, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 export function dataDir(): string {
@@ -21,6 +21,30 @@ export function appendTranscript(jobId: string, text: string): void {
   appendFileSync(transcriptPath(jobId), text.endsWith("\n") ? text : `${text}\n`);
 }
 
-export function writeBundle(jobId: string, data: Uint8Array): void {
-  writeFileSync(fileIn("bundles", `${jobId}.bundle`), data);
+export const maxTranscriptBytes = () => Number(process.env.FACTORY_MAX_TRANSCRIPT_BYTES ?? 10_000_000);
+export const maxBundleBytes = () => Number(process.env.FACTORY_MAX_BUNDLE_BYTES ?? 200_000_000);
+
+/** Streams to disk counting bytes; returns false (and removes the partial file) when `max` is exceeded. */
+export async function writeBundle(jobId: string, body: ReadableStream<Uint8Array> | null, max: number): Promise<boolean> {
+  const file = fileIn("bundles", `${jobId}.bundle`);
+  const out = createWriteStream(file);
+  let size = 0;
+  try {
+    if (body)
+      for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
+        size += chunk.byteLength;
+        if (size > max) {
+          out.destroy();
+          rmSync(file, { force: true });
+          return false;
+        }
+        if (!out.write(chunk)) await new Promise((r) => out.once("drain", r));
+      }
+    await new Promise<void>((res, rej) => out.end((e: Error | null | undefined) => (e ? rej(e) : res())));
+    return true;
+  } catch (e) {
+    out.destroy();
+    rmSync(file, { force: true });
+    throw e;
+  }
 }

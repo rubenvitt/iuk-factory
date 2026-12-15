@@ -2,11 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb, openTestDb, setDbForTests } from "./db";
 import { jobs } from "./db/schema";
-import { claimNext, enqueue, finish, getJob, reapStale, registerFinishHook } from "./jobs";
+import { claimNext, claimWithWait, enqueue, finish, getJob, reapStale, registerFinishHook, resetHooksForTests } from "./jobs";
 
 describe("jobs", () => {
   beforeEach(() => setDbForTests(openTestDb()));
-  afterEach(() => setDbForTests(undefined));
+  afterEach(() => {
+    setDbForTests(undefined);
+    resetHooksForTests();
+    vi.restoreAllMocks();
+  });
 
   it("claimNext returns oldest queued job of role", () => {
     const a = enqueue("feature", {});
@@ -54,5 +58,44 @@ describe("jobs", () => {
     claimNext("dev");
     await finish(j.id, { status: "done", outcome: "ok" });
     expect(getJob(j.id)).toMatchObject({ status: "done", outcome: "ok" });
+  });
+
+  it("finish twice runs hooks once and the second call returns null", async () => {
+    const hook = vi.fn(async () => {});
+    registerFinishHook("feature", hook);
+    const j = enqueue("feature", {});
+    claimNext("dev");
+    expect(await finish(j.id, { status: "done" })).not.toBeNull();
+    expect(await finish(j.id, { status: "failed" })).toBeNull();
+    expect(hook).toHaveBeenCalledOnce();
+    expect(getJob(j.id)?.status).toBe("done");
+  });
+
+  it("finish after reaper does not re-run hooks", async () => {
+    const hook = vi.fn(async () => {});
+    registerFinishHook("feature", hook);
+    const j = enqueue("feature", {});
+    claimNext("dev", 0);
+    await reapStale(11 * 60_000);
+    expect(await finish(j.id, { status: "done" })).toBeNull();
+    expect(hook).toHaveBeenCalledOnce();
+    expect(getJob(j.id)?.outcome).toBe("worker_lost");
+  });
+
+  it("paused runs no hooks", async () => {
+    const hook = vi.fn(async () => {});
+    registerFinishHook("feature", hook);
+    const j = enqueue("feature", {});
+    claimNext("dev");
+    await finish(j.id, { status: "paused", resumeAt: 1 });
+    expect(hook).not.toHaveBeenCalled();
+  });
+
+  it("claimWithWait never claims when already aborted", async () => {
+    enqueue("feature", {});
+    const ac = new AbortController();
+    ac.abort();
+    expect(await claimWithWait("dev", 50, 10, ac.signal)).toBeNull();
+    expect(claimNext("dev")).not.toBeNull();
   });
 });
