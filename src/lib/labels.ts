@@ -1,6 +1,11 @@
-// Plain data shared by client components (no antd here, safe on both sides).
+// Plain data shared by client components (only antd types here, safe on both sides).
 
-export const REQUEST_STATUS: Record<string, { label: string; color: string }> = {
+import type { BadgeProps } from "antd";
+
+/** `color` is an antd Badge status. */
+export type StatusLabels = Record<string, { label: string; color: NonNullable<BadgeProps["status"]> }>;
+
+export const REQUEST_STATUS: StatusLabels = {
   queued: { label: "Eingereicht", color: "default" },
   building: { label: "In Arbeit", color: "processing" },
   pr_open: { label: "PR offen", color: "success" },
