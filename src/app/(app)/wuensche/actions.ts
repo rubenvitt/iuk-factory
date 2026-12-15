@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/auth";
-import { QuotaError, submitRequest } from "@/lib/requests";
+import { submitRequest } from "@/lib/requests";
 
 export type SubmitResult = { ok: true } | { ok: false; error: string };
 
