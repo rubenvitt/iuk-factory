@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+// Startet den Worker der IUK-Factory (worker/main.ts, läuft per Type Stripping ohne Build).
+const { main } = await import(new URL("../worker/main.ts", import.meta.url).href);
+await main(process.argv.slice(2));

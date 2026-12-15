@@ -1,0 +1,4 @@
+{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":40,"total_cost_usd":1.2,"permission_denials":[{"tool_name":"Write","tool_input":{"file_path":"/tmp/x","content":"Sorry, you hit your limit · resets 3pm"}}],"session_id":"s4"}
+{"type":"result","subtype":"success","is_error":true,"result":"Context limit reached","total_cost_usd":0.5,"session_id":"s5"}
+{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":1000,"error_status":429,"error":"rate_limit","session_id":"s6"}
+{"type":"system","subtype":"api_retry","attempt":5,"max_retries":10,"retry_delay_ms":1000,"error_status":529,"error":"overloaded","message":"rate_limit wording in a message","session_id":"s7"}

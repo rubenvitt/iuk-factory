@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+// Ruft eine freigegebene Aktion des factory-brokers auf dem Host auf. Der Socket ist nur im ops-Container gemountet.
+//
+// Protokoll (Gegenstück: modules/factory-broker.sh in iuk-server, beide Seiten müssen übereinstimmen):
+//   1. Verbindung zum Unix-Socket /run/factory-broker/broker.sock
+//      (FACTORY_BROKER_SOCKET überschreibt den Pfad, nur für Tests).
+//   2. Der Client schreibt genau eine JSON-Zeile und schließt danach seine Schreibseite:
+//        {"action": "<aktion>", "args": ["<arg>", …], "job": "<jobId>"}\n
+//      `job` ist FACTORY_JOB_ID („-“ außerhalb eines Jobs); `args` sind immer Strings.
+//   3. Der Broker antwortet und schließt die Verbindung (EOF). Die letzte Zeile der Antwort ist `EXIT <code>`,
+//      alles davor ist die Ausgabe der Aktion.
+//   iuk-act gibt die Ausgabe auf stdout aus und endet mit <code>. Fehlt die EXIT-Zeile: Code 70;
+//   Broker nicht erreichbar: Code 69. `iuk-act help` listet die Aktionen (der Broker beantwortet `help`).
+import net from "node:net";
+
+const [action, ...args] = process.argv.slice(2);
+if (!action) {
+  console.error("Aufruf: iuk-act <aktion> [argumente …]   (iuk-act help listet die Aktionen)");
+  process.exit(64);
+}
+
+const chunks = [];
+const sock = net.createConnection(process.env.FACTORY_BROKER_SOCKET ?? "/run/factory-broker/broker.sock");
+sock.on("connect", () => sock.end(`${JSON.stringify({ action, args, job: process.env.FACTORY_JOB_ID || "-" })}\n`));
+sock.on("data", (c) => chunks.push(c));
+sock.on("error", (e) => {
+  console.error(`Broker nicht erreichbar: ${e.message}`);
+  process.exitCode = 69;
+});
+sock.on("end", () => {
+  const text = Buffer.concat(chunks).toString("utf8");
+  const m = /(^|\n)EXIT (\d+)\n?$/.exec(text);
+  if (!m) {
+    process.stdout.write(text);
+    console.error("Antwort des Brokers ohne EXIT-Zeile");
+    process.exitCode = 70;
+    return;
+  }
+  process.stdout.write(text.slice(0, m.index + m[1].length));
+  // exitCode instead of exit(): stdout may still be flushing into a pipe
+  process.exitCode = Number(m[2]);
+});

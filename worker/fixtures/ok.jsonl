@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"s1","cwd":"/work/repo","tools":["Bash","Read"],"model":"claude-opus-5-5","permissionMode":"dontAsk"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Fertig."}]},"session_id":"s1"}
+{"type":"result","subtype":"success","is_error":false,"num_turns":3,"result":"Fertig.","total_cost_usd":0.1234,"session_id":"s1"}

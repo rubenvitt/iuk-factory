@@ -1,0 +1,1 @@
+ALTER TABLE `jobs` ADD `pause_count` integer DEFAULT 0 NOT NULL;

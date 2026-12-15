@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+// Meldet das Ergebnis des laufenden Jobs an die Job-API: POST $FACTORY_API_URL/api/worker/jobs/$FACTORY_JOB_ID/report.
+// Der Worker setzt FACTORY_API_URL, FACTORY_JOB_TOKEN und FACTORY_JOB_ID für den Claude-Prozess. Das Job-Token
+// gilt nur für den Bericht dieses Jobs, solange er läuft.
+// pr:     details = {prTitle: --title oder Zusammenfassung, prBody: Inhalt von --body-file}
+// review: details = {body: Inhalt von --body-file}
+// --body-file nur bei pr und review und nur unterhalb des Arbeits- oder Temp-Verzeichnisses (Exit 77 sonst).
+import { readFileSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, relative } from "node:path";
+import { parseArgs } from "node:util";
+
+const OUTCOMES = ["resolved", "escalate", "no_action", "pr", "unclear", "infeasible", "review"];
+const USAGE = `Aufruf: factory-report <${OUTCOMES.join("|")}> "<Zusammenfassung>" [--body-file <datei>] [--title <titel>]`;
+
+function fail(message, code = 64) {
+  console.error(message);
+  process.exit(code);
+}
+
+let parsed;
+try {
+  parsed = parseArgs({ allowPositionals: true, options: { "body-file": { type: "string" }, title: { type: "string" } } });
+} catch (e) {
+  fail(`${e.message}\n${USAGE}`);
+}
+const [outcome, summary, ...rest] = parsed.positionals;
+if (!OUTCOMES.includes(outcome) || !summary?.trim() || rest.length) fail(USAGE);
+
+const { FACTORY_API_URL: api, FACTORY_JOB_TOKEN: token, FACTORY_JOB_ID: job } = process.env;
+if (!api || !token || !job) fail("FACTORY_API_URL, FACTORY_JOB_TOKEN und FACTORY_JOB_ID fehlen (nur innerhalb eines Jobs nutzbar).");
+
+// Only PR and review texts come from a file, and only from the working directory or the temp dir: the file
+// ends up in public PR text, so it must not be a way to post e.g. /proc/1/environ.
+function readBody(file) {
+  if (outcome !== "pr" && outcome !== "review") fail("--body-file gibt es nur für pr und review.");
+  let real;
+  try {
+    real = realpathSync(file);
+  } catch (e) {
+    fail(`--body-file nicht lesbar: ${e.message}`, 66);
+  }
+  const inside = (dir) => {
+    const rel = relative(realpathSync(dir), real);
+    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+  };
+  if (!inside(process.cwd()) && !inside(tmpdir())) fail("--body-file muss im Arbeitsverzeichnis oder im Temp-Verzeichnis liegen.", 77);
+  return readFileSync(real, "utf8");
+}
+const file = parsed.values["body-file"];
+const body = file ? readBody(file) : undefined;
+const details =
+  outcome === "pr" ? { prTitle: parsed.values.title ?? summary, prBody: body ?? "" }
+  : body !== undefined ? { body }
+  : undefined;
+
+const res = await fetch(`${api}/api/worker/jobs/${job}/report`, {
+  method: "POST",
+  headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+  body: JSON.stringify({ outcome, summary, details }),
+}).catch((e) => fail(`Job-API nicht erreichbar: ${e.message}`, 69));
+if (!res.ok) fail(`Bericht abgelehnt: HTTP ${res.status} ${await res.text()}`, 1);
+console.log(`Bericht gespeichert: ${outcome}`);
