@@ -4,8 +4,10 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { roleFor, type Role } from "@/lib/roles";
+import { factoryCookies } from "@/lib/auth-cookies";
 
 type UserRow = typeof users.$inferSelect;
+
 
 function parseGroups(profile: Record<string, unknown>): string[] {
   const value = profile.groups;
@@ -15,6 +17,10 @@ function parseGroups(profile: Record<string, unknown>): string[] {
 export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
   session: { strategy: "jwt", maxAge: 8 * 60 * 60 },
+  // iuk-suite sets its Auth.js cookies for the whole .iuk-ue.de domain under the default names.
+  // Sharing those names makes the browser send the suite's session here ("no matching decryption
+  // secret") and the login loops. Own names, host-only.
+  cookies: factoryCookies(),
   providers: [
     {
       id: "pocket-id",
