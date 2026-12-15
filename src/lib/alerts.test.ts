@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb, openTestDb, setDbForTests } from "./db";
 import { alerts, incidents, jobs } from "./db/schema";
 import { enqueue, finish, claimNext, registerFinishHook, resetHooksForTests } from "./jobs";
-import { fingerprint, ingestAlert, isRecovery, onOpsFinished } from "./alerts";
+import { fingerprint, ingestAlert, isRecovery, onOpsFinished, retryFailedEscalations } from "./alerts";
 import { POST as ingestRoute } from "@/app/api/alerts/ingest/route";
 import { POST as ntfyRoute } from "@/app/api/alerts/ntfy/[token]/route";
 
@@ -132,6 +132,49 @@ describe("ops finish hook", () => {
     claimNext("ops");
     await finish(jobId!, { status: "failed", outcome: "worker_lost" });
     expect(fetchMock.mock.calls[0][1].body).toBe("Agent ohne Ergebnis: worker_lost");
+  });
+});
+
+describe("failed escalations", () => {
+  it("ops hook with ntfy down marks escalation_failed, retry delivers", async () => {
+    registerFinishHook("ops", onOpsFinished);
+    fetchMock.mockRejectedValue(new Error("down"));
+    const { jobId, incidentId } = await ingestAlert({ source: "s", title: "RAM hoch", body: "x" }, T0);
+    claimNext("ops");
+    vi.useFakeTimers();
+    const done = finish(jobId!, { status: "done", outcome: "escalate", summary: "Bitte prüfen" });
+    await vi.runAllTimersAsync();
+    await done;
+    vi.useRealTimers();
+    const status = () => getDb().select().from(incidents).where(eq(incidents.id, incidentId!)).get()!.status;
+    expect(status()).toBe("escalation_failed");
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValue(new Response("ok"));
+    await retryFailedEscalations(T0 + 60_000);
+    expect(status()).toBe("escalated");
+    expect(fetchMock.mock.calls[0][1].body).toBe("Bitte prüfen");
+  });
+
+  it("recovery also resolves escalated incidents", async () => {
+    vi.stubEnv("FACTORY_CLAUDE_OAUTH_TOKEN", "");
+    const a = await ingestAlert({ source: "s", title: "Down", body: "x" }, T0);
+    expect(all(incidents)[0].status).toBe("escalated");
+    await ingestAlert({ source: "s", title: "wieder erreichbar", body: "x" }, T0 + 1000);
+    expect(all(incidents)[0]).toMatchObject({ id: a.incidentId, status: "resolved" });
+  });
+
+  it("direct escalation failure answers 502 once and keeps the alert", async () => {
+    vi.stubEnv("FACTORY_CLAUDE_OAUTH_TOKEN", "");
+    fetchMock.mockRejectedValue(new Error("down"));
+    const res = await ingestRoute(new Request("http://x/api/alerts/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer secret", "content-type": "application/json" },
+      body: JSON.stringify({ source: "s", body: "x" }),
+    }));
+    expect(res.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(all(alerts)).toHaveLength(1);
+    expect(all(incidents)[0].status).toBe("escalation_failed");
   });
 });
 

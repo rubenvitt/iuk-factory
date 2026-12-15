@@ -23,5 +23,10 @@ export async function POST(req: Request) {
   if (!getSetting("ntfy_url")) return new Response("ntfy_url nicht gesetzt", { status: 503 });
   const input = await parse(req);
   if (!input) return new Response("Ungültige Anfrage", { status: 400 });
-  return Response.json(await ingestAlert(input), { status: 202 });
+  try {
+    return Response.json(await ingestAlert(input), { status: 202 });
+  } catch (err) {
+    console.error("Alert-Eskalation fehlgeschlagen", err);
+    return new Response("Eskalation fehlgeschlagen", { status: 502 });
+  }
 }

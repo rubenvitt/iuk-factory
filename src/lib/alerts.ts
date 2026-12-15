@@ -31,14 +31,35 @@ export function isRecovery(text: string): boolean {
   return /^\s*✅/.test(text) || /wieder gesund|resolved|recovered|ok again|wieder erreichbar/i.test(text);
 }
 
-export async function escalate(incident: Incident, summary: string): Promise<void> {
-  getDb().update(incidents).set({ status: "escalated", updatedAt: Date.now() }).where(eq(incidents.id, incident.id)).run();
-  await sendNtfy({
-    title: `iuk-server: ${incident.title}`,
-    body: summary,
-    click: `https://factory.iuk-ue.de/admin/vorfaelle/${incident.id}`,
-    priority: 4,
-  });
+/** Notifies a human; on send failure the incident becomes `escalation_failed` (see retryFailedEscalations) and the error is rethrown. */
+export async function escalate(incident: Incident, summary: string, now = Date.now(), attempts = 3): Promise<void> {
+  const set = (status: Incident["status"]) =>
+    getDb().update(incidents).set({ status, updatedAt: now }).where(eq(incidents.id, incident.id)).run();
+  try {
+    await sendNtfy(
+      {
+        title: `iuk-server: ${incident.title}`,
+        body: summary,
+        click: `https://factory.iuk-ue.de/admin/vorfaelle/${incident.id}`,
+        priority: 4,
+      },
+      undefined,
+      attempts,
+    );
+  } catch (err) {
+    set("escalation_failed");
+    throw err;
+  }
+  set("escalated");
+}
+
+/** Re-sends escalations that could not be delivered; meant to be called every minute by the scheduler. */
+export async function retryFailedEscalations(now = Date.now()): Promise<void> {
+  const failed = getDb().select().from(incidents).where(eq(incidents.status, "escalation_failed")).all();
+  for (const incident of failed) {
+    const last = getDb().select({ summary: jobs.summary }).from(jobs).where(eq(jobs.incidentId, incident.id)).orderBy(desc(jobs.createdAt)).get();
+    await escalate(incident, last?.summary ?? "Eskalation (erneut gesendet)", now, 1).catch(() => {});
+  }
 }
 
 const hasActiveJob = (incidentId: string) =>
@@ -59,7 +80,7 @@ function resolveRecovery(input: AlertInput, now: number): IngestResult {
     .select({ id: incidents.id, last: max(alerts.receivedAt) })
     .from(incidents)
     .innerJoin(alerts, eq(alerts.incidentId, incidents.id))
-    .where(and(eq(incidents.source, input.source), eq(incidents.status, "open")))
+    .where(and(eq(incidents.source, input.source), inArray(incidents.status, ["open", "escalated", "escalation_failed"])))
     .groupBy(incidents.id)
     .all()
     .filter((r) => r.last !== null && r.last > now - DAY_MS)
@@ -87,7 +108,7 @@ export async function ingestAlert(input: AlertInput, now = Date.now()): Promise<
   const existing = db
     .select()
     .from(incidents)
-    .where(and(eq(incidents.fingerprint, fp), inArray(incidents.status, ["open", "escalated"])))
+    .where(and(eq(incidents.fingerprint, fp), inArray(incidents.status, ["open", "escalated", "escalation_failed"])))
     .orderBy(desc(incidents.createdAt))
     .get();
 
@@ -111,7 +132,7 @@ export async function ingestAlert(input: AlertInput, now = Date.now()): Promise<
 
   const recentOps = db.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.kind, "ops"), gte(jobs.createdAt, now - HOUR_MS))).all().length;
   if (recentOps >= getSetting("ops_max_per_hour") || subscriptionPaused()) {
-    await escalate(incident, "Limit erreicht, nicht automatisch bearbeitet");
+    await escalate(incident, "Limit erreicht, nicht automatisch bearbeitet", now, 1);
     return { incidentId: incident.id, jobId: null, escalatedDirectly: true };
   }
   const job = enqueue("ops", { incidentId: incident.id }, { incidentId: incident.id });

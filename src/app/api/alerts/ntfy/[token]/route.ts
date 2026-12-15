@@ -11,5 +11,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   const tags = req.headers.get("tags");
   if (tags) body += `\nTags: ${tags}`;
   const title = req.headers.get("title") ?? req.headers.get("x-title") ?? undefined;
-  return Response.json(await ingestAlert({ source: "ntfy", title, body }), { status: 202 });
+  try {
+    return Response.json(await ingestAlert({ source: "ntfy", title, body }), { status: 202 });
+  } catch (err) {
+    console.error("Alert-Eskalation fehlgeschlagen", err);
+    return new Response("Eskalation fehlgeschlagen", { status: 502 });
+  }
 }

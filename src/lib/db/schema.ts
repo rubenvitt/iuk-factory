@@ -50,7 +50,7 @@ export const incidents = sqliteTable(
     fingerprint: text("fingerprint").notNull(),
     source: text("source").notNull(),
     title: text("title").notNull(),
-    status: text("status", { enum: ["open", "resolved", "escalated", "closed"] }).notNull().default("open"),
+    status: text("status", { enum: ["open", "resolved", "escalated", "escalation_failed", "closed"] }).notNull().default("open"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
     lastJobAt: integer("last_job_at"),
