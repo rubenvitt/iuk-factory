@@ -81,7 +81,22 @@ describe("runClaude", () => {
     const { r } = await run(`fixture=ok.jsonl bg=${pidFile}`);
     expect(r.kind).toBe("ok");
     const pid = Number(readFileSync(pidFile, "utf8"));
-    expect(() => process.kill(pid, 0)).toThrow();
+    // SIGKILL lands asynchronously, and an unreaped zombie still answers kill(pid, 0): poll, zombie counts as gone
+    const gone = () => {
+      try {
+        process.kill(pid, 0);
+      } catch {
+        return true;
+      }
+      try {
+        return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.startsWith("Z") ?? false;
+      } catch {
+        return false;
+      }
+    };
+    const until = Date.now() + 3_000;
+    while (!gone() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    expect(gone()).toBe(true);
   });
 
   it("stops at the first rate limit event", async () => {
