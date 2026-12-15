@@ -106,7 +106,7 @@ export async function finish(id: string, input: FinishInput, now = Date.now()): 
   if (!job) return null;
 
   ensureHooksRegistered();
-  const before = job.outcome;
+  const before = { outcome: job.outcome, summary: job.summary, result: job.result };
   for (const hook of hooks.get(job.kind) ?? []) {
     try {
       await hook(job);
@@ -114,7 +114,10 @@ export async function finish(id: string, input: FinishInput, now = Date.now()): 
       console.error(`Finish-Hook für Job ${id} fehlgeschlagen`, err);
     }
   }
-  if (job.outcome !== before) getDb().update(jobs).set({ outcome: job.outcome }).where(eq(jobs.id, id)).run();
+  // hooks may rewrite outcome, summary and result for later hooks; persist what they changed
+  const after = { outcome: job.outcome, summary: job.summary, result: job.result };
+  if (Object.entries(after).some(([k, v]) => v !== before[k as keyof typeof before]))
+    getDb().update(jobs).set(after).where(eq(jobs.id, id)).run();
   return job;
 }
 

@@ -34,6 +34,7 @@ export const SETTINGS = {
   github_client_secret: secret,
   github_webhook_secret: secret,
   github_installation_id: text,
+  github_manifest_state: text,
   suite_repo: { secret: false, default: "rubenvitt/iuk-suite" },
   server_repo: { secret: false, default: "rubenvitt/iuk-server" },
   quota_default: { secret: false, default: 2 },

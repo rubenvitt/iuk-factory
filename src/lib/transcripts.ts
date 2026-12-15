@@ -48,3 +48,8 @@ export async function writeBundle(jobId: string, body: ReadableStream<Uint8Array
     throw e;
   }
 }
+
+/** Path of an uploaded agent bundle; unlike writeBundle this creates nothing. */
+export function bundlePath(jobId: string): string {
+  return join(dataDir(), "bundles", `${jobId}.bundle`);
+}
