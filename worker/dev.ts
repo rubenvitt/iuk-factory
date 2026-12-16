@@ -83,7 +83,9 @@ export async function runDevJob(
     return session.finish({ status: "failed", error: `Vorbereitung fehlgeschlagen: ${(e as Error).message}` });
   }
 
-  const r = await runClaude({ ...job.claude, prompt: job.prompt, cwd: repo, env: { ...session.env, ...IDENTITY }, onLine: session.onLine });
+  // the agent's own `pnpm install` (a review switches to the PR's lockfile) must not fill the tmpfs HOME
+  const env = { ...session.env, ...IDENTITY, pnpm_config_store_dir: join(opts.workDir, STORE_DIR) };
+  const r = await runClaude({ ...job.claude, prompt: job.prompt, cwd: repo, env, onLine: session.onLine });
   if (r.kind === "rate_limited") return session.finish({ status: "paused", resumeAt: r.resetAt, costUsd: r.costUsd });
   if (r.kind !== "ok") return session.finish({ status: "failed", costUsd: r.costUsd, error: r.message ?? r.kind });
 
