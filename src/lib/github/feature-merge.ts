@@ -65,6 +65,7 @@ export type GateInput = {
 type PrFile = { filename: string; previous_filename?: string; patch?: string; status?: string; server?: boolean };
 
 const SERVER_FILE = /^\s*["']use server["']|["']server-only["']/m;
+const TEST_FILE = /(\.(test|spec)\.[cm]?[jt]sx?|(^|\/)e2e\/.*)$/;
 const CODE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 
 /** Hard gates on top of the review agent's verdict; returns why a human must look, or null to merge. */
@@ -85,6 +86,8 @@ export function featureGate(g: GateInput): string | null {
   const noDiff = g.files.find((f) => f.patch === undefined);
   if (noDiff) return `Diff nicht lesbar (${noDiff.filename}).`;
   const risky = g.files.find((f) => {
+    // tests never run in production and CI has run them already; their DB setup would trip every check
+    if (TEST_FILE.test(f.filename)) return false;
     const added = f.patch!.split("\n").filter((l) => l.startsWith("+")).map((l) => l.slice(1));
     // joined too, so `process\n  .env` split over lines is caught
     return added.some((l) => RISKY_CODE.test(l)) || RISKY_CODE.test(added.map((l) => l.trim()).join(""));
