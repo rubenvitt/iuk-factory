@@ -69,6 +69,8 @@ describe("featureGate", () => {
     ["fetch in a test", { files: [f("src/x/a.test.ts", "+await fetch(u)"), f("b.ts")] }, /Server- oder/],
     ["e2e only at the top", { files: [f("src/e2e/x.ts", "+db.run()"), f("b.ts")] }, /Server- oder/],
     ["app code importing a test", { files: [f("src/x/a.ts", '+import { h } from "./a.test";'), f("b.ts")] }, /Server- oder/],
+    ["side-effect import of a test", { files: [f("src/x/a.ts", '+import "./a.test";'), f("b.ts")] }, /Server- oder/],
+    ["re-export of a test", { files: [f("src/x/a.ts", '+export * from "./a.spec.ts";'), f("b.ts")] }, /Server- oder/],
     ["removed fetch is fine", { files: [f("a.ts", "-await fetch(url)"), f("b.ts")] }, /^$/],
   ])("holds: %s", (_, over, why) => expect(gate(over) ?? "").toMatch(why));
 });
