@@ -66,6 +66,9 @@ describe("featureGate", () => {
     ["server action file", { files: [{ ...f("src/app/m/x/eingabe.ts"), server: true }, f("b.ts")] }, /Server-Code/],
     ["db setup in a test is fine", { files: [f("src/x/_lib/a.test.ts", "+db.insert(t).values({}).run();"), f("b.ts")] }, /^$/],
     ["but not in app code", { files: [f("src/x/_lib/a.ts", "+db.insert(t).values({}).run();"), f("b.ts")] }, /Server- oder/],
+    ["fetch in a test", { files: [f("src/x/a.test.ts", "+await fetch(u)"), f("b.ts")] }, /Server- oder/],
+    ["e2e only at the top", { files: [f("src/e2e/x.ts", "+db.run()"), f("b.ts")] }, /Server- oder/],
+    ["app code importing a test", { files: [f("src/x/a.ts", '+import { h } from "./a.test";'), f("b.ts")] }, /Server- oder/],
     ["removed fetch is fine", { files: [f("a.ts", "-await fetch(url)"), f("b.ts")] }, /^$/],
   ])("holds: %s", (_, over, why) => expect(gate(over) ?? "").toMatch(why));
 });
