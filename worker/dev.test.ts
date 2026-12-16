@@ -87,6 +87,12 @@ describe("dev role", () => {
     expect(git(repo, "bundle", "list-heads", join(workDir, "out.bundle"))).toMatch(/ HEAD$/);
   });
 
+  it("points the agent's pnpm at the store on the work volume", async () => {
+    const dump = join(root, "env.txt");
+    await runDev(job(`fixture=ok.jsonl envdump=${dump}`), fakeSession().session);
+    expect(readFileSync(dump, "utf8")).toContain(`pnpm_config_store_dir=${join(workDir, ".pnpm-store")}`);
+  });
+
   it("rate limit pauses dev job", async () => {
     const { session, calls } = fakeSession();
     await runDev(job("fixture=rate-limit-retry.jsonl commit=1"), session);
