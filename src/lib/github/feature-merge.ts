@@ -30,6 +30,7 @@ const OK_CONCLUSIONS = ["success", "neutral", "skipped"];
 // shortcut: a token denylist, not a parse; the review agent and the path rules are the other layers.
 const RISKY_CODE =
   /["']use server["']|process\.env|globalThis|child_process|worker_threads|["'](node:)?(fs|os|net|http|https|vm|dns|tls)["']|\brequire\(|\bimport\(|\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|\beval\(|new Function\(|dangerouslySetInnerHTML|\bsql`|\.run\(|\.exec\(|\.prepare\(/;
+const RISKY_TEST = new RegExp(RISKY_CODE.source.replace("|\\bsql`|\\.run\\(|\\.exec\\(|\\.prepare\\(", ""));
 
 const payloadOf = (job: JobRow) => JSON.parse(job.payload) as Payload;
 const resultOf = (job: JobRow) => JSON.parse(job.result ?? "{}") as Result;
@@ -65,7 +66,8 @@ export type GateInput = {
 type PrFile = { filename: string; previous_filename?: string; patch?: string; status?: string; server?: boolean };
 
 const SERVER_FILE = /^\s*["']use server["']|["']server-only["']/m;
-const TEST_FILE = /(\.(test|spec)\.[cm]?[jt]sx?|(^|\/)e2e\/.*)$/;
+const TEST_FILE = /(\.(test|spec)\.[cm]?[jt]sx?$|^e2e\/)/;
+const TEST_IMPORT = /from\s+["'][^"']*\.(test|spec)(\.[cm]?[jt]sx?)?["']/;
 const CODE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 
 /** Hard gates on top of the review agent's verdict; returns why a human must look, or null to merge. */
@@ -86,11 +88,13 @@ export function featureGate(g: GateInput): string | null {
   const noDiff = g.files.find((f) => f.patch === undefined);
   if (noDiff) return `Diff nicht lesbar (${noDiff.filename}).`;
   const risky = g.files.find((f) => {
-    // tests never run in production and CI has run them already; their DB setup would trip every check
-    if (TEST_FILE.test(f.filename)) return false;
     const added = f.patch!.split("\n").filter((l) => l.startsWith("+")).map((l) => l.slice(1));
+    // tests may set up a DB; everything else stays off limits there too
+    const re = TEST_FILE.test(f.filename) ? RISKY_TEST : RISKY_CODE;
+    // app code must not pull in a test module (and with it, its exemption)
+    if (!TEST_FILE.test(f.filename) && added.some((l) => TEST_IMPORT.test(l))) return true;
     // joined too, so `process\n  .env` split over lines is caught
-    return added.some((l) => RISKY_CODE.test(l)) || RISKY_CODE.test(added.map((l) => l.trim()).join(""));
+    return added.some((l) => re.test(l)) || re.test(added.map((l) => l.trim()).join(""));
   });
   if (risky) return `Neuer Server- oder Systemzugriff in ${risky.filename}.`;
   return null;
