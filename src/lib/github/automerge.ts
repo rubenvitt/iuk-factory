@@ -38,8 +38,21 @@ type Pr = {
   node_id: string;
   user: { login: string };
   head: { sha: string };
-  auto_merge: unknown;
+  auto_merge: { enabled_by?: { login?: string } } | null;
 };
+
+/**
+ * Turns off an auto-merge the factory armed for an earlier head (a rebase drops the approval, a later human
+ * approval would then merge a PR the new review advised against). A human's own auto-merge stays.
+ */
+async function disarm(repo: string, number: number): Promise<string> {
+  const pr = await gh<Pr>(`/repos/${repo}/pulls/${number}`);
+  if (pr.state !== "open" || !pr.auto_merge?.enabled_by?.login?.endsWith("[bot]")) return "";
+  await ghGraphql(repo, `mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }`, {
+    id: pr.node_id,
+  });
+  return "Auto-Merge wieder deaktiviert.";
+}
 
 /** Marker of this job's approval, so a replayed hook does not approve twice. */
 const approvalBody = (jobId: string) => `Geprüft von der IUK-Factory (Job ${jobId}); Auto-Merge nach erfolgreichem Test.`;
@@ -50,8 +63,8 @@ const approvalBody = (jobId: string) => `Geprüft von der IUK-Factory (Job ${job
  */
 export async function autoMerge(jobId: string, repo: string, number: number, headSha: string, verdict: unknown): Promise<string> {
   const mode = getSetting("automerge");
-  if (verdict !== "merge" || (mode !== "patch" && mode !== "minor")) return "";
   if (repo !== getSetting("suite_repo") && repo !== getSetting("server_repo")) return "";
+  if (verdict !== "merge" || (mode !== "patch" && mode !== "minor")) return disarm(repo, number);
 
   const pr = await gh<Pr>(`/repos/${repo}/pulls/${number}`);
   if (pr.state !== "open") return "Kein Auto-Merge: PR ist nicht mehr offen.";

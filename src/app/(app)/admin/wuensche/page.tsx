@@ -1,4 +1,4 @@
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { requireAdmin } from "@/auth";
 import { getDb } from "@/lib/db";
 import { jobs, requests, users } from "@/lib/db/schema";
@@ -35,7 +35,7 @@ function loadWishes(titles: Record<string, string>) {
     db
       .select({ id: jobs.id, requestId: jobs.requestId })
       .from(jobs)
-      .where(inArray(jobs.requestId, rows.map((r) => r.id)))
+      .where(and(eq(jobs.kind, "feature"), inArray(jobs.requestId, rows.map((r) => r.id))))
       .all()
       .map((j) => [j.requestId, j.id]),
   );

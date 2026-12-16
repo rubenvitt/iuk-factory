@@ -96,6 +96,7 @@ export async function renderJob(job: JobRow, token: string): Promise<RenderedJob
   const vars =
     job.kind === "ops" ? opsVars(job)
     : job.kind === "feature" ? await featureVars(job)
+    : job.kind === "feature_review" ? { ...(await featureVars(job)), ...prVars(payload) }
     : prVars(payload);
   return {
     id: job.id,

@@ -5,7 +5,7 @@ export type Permissions = { allow?: string[]; deny?: string[] };
 /** Shape of `RenderedJob` from src/lib/render-job.ts as the job API sends it. */
 export type Job = {
   id: string;
-  kind: "ops" | "feature" | "update_review" | "update_sweep";
+  kind: "ops" | "feature" | "update_review" | "update_sweep" | "feature_review";
   payload: unknown;
   prompt: string;
   token: string;

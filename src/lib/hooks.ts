@@ -1,4 +1,5 @@
 import { onOpsFinished } from "./alerts";
+import { enqueueFeatureReview, onFeatureReviewFinished } from "./github/feature-merge";
 import { onDevJobFinished, onUpdateReviewFinished } from "./github/publish";
 import { registerFinishHook } from "./jobs";
 import { onFeatureFinished } from "./requests";
@@ -13,5 +14,7 @@ export function ensureHooksRegistered(): void {
   registerFinishHook("update_sweep", onDevJobFinished);
   registerFinishHook("update_review", onUpdateReviewFinished);
   registerFinishHook("feature", onFeatureFinished);
+  registerFinishHook("feature", enqueueFeatureReview);
+  registerFinishHook("feature_review", onFeatureReviewFinished);
   registerFinishHook("ops", onOpsFinished);
 }

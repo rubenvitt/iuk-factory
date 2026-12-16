@@ -7,6 +7,7 @@ export const KIND_LABEL: Record<string, string> = {
   feature: "Feature-Wunsch",
   update_review: "Update-Review",
   update_sweep: "Update-Durchlauf",
+  feature_review: "Wunsch-Prüfung",
 };
 
 export const JOB_STATUS: StatusLabels = {

@@ -30,6 +30,17 @@ const GROUPS: { title: string; items: Def[] }[] = [
           { value: "minor", label: "Patch- und Minor-Updates" },
         ],
       },
+      {
+        key: "feature_automerge",
+        label: "Auto-Merge für Wunsch-PRs (nach Freigabe durch den Prüf-Agenten)",
+        field: "select",
+        editable: true,
+        options: [
+          { value: "off", label: "Aus, alle Wunsch-PRs an mich" },
+          { value: "on", label: "An, kleine Änderungen mergen" },
+        ],
+      },
+      { key: "feature_automerge_max_lines", label: "Wunsch-PRs: höchstens so viele geänderte Zeilen", field: "number", editable: true },
       { key: "module_exclude", label: "Ausgeblendete Module (Kürzel, kommagetrennt)", field: "text", editable: true },
     ],
   },
@@ -60,7 +71,10 @@ const GROUPS: { title: string; items: Def[] }[] = [
   },
   {
     title: "Geschützte Pfade",
-    items: [{ key: "protected_paths", label: "Ein Glob je Zeile", field: "textarea", editable: true }],
+    items: [
+      { key: "protected_paths", label: "Ein Glob je Zeile", field: "textarea", editable: true },
+      { key: "feature_review_paths", label: "Wunsch-PRs mit diesen Pfaden immer an mich (ein Glob je Zeile)", field: "textarea", editable: true },
+    ],
   },
   {
     title: "Prompts",
@@ -69,6 +83,7 @@ const GROUPS: { title: string; items: Def[] }[] = [
       { key: "prompt_feature", label: "Feature-Wünsche", field: "textarea", editable: true },
       { key: "prompt_update_review", label: "Update-Review (Dependabot)", field: "textarea", editable: true },
       { key: "prompt_update_sweep", label: "Update-Durchlauf", field: "textarea", editable: true },
+      { key: "prompt_feature_review", label: "Wunsch-Prüfung", field: "textarea", editable: true },
     ],
   },
   {

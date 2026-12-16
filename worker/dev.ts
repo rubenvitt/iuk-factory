@@ -32,6 +32,8 @@ async function sh(cwd: string, cmd: string, ...args: string[]): Promise<string> 
   }
 }
 
+const isReview = (job: Job) => job.kind === "update_review" || job.kind === "feature_review";
+
 function cloneUrl(repo: string, token?: string): string {
   const url = new URL(`https://github.com/${repo}.git`);
   if (token) {
@@ -53,7 +55,7 @@ async function prepare(job: Job, workDir: string): Promise<string> {
   const name = job.repo ?? "";
   await sh(workDir, "git", "clone", "-q", "--depth", "50", "--branch", "main", cloneUrl(name, job.cloneToken), repo);
   const pr = (job.payload as { number?: unknown } | null)?.number;
-  if (job.kind === "update_review" && Number.isInteger(pr))
+  if (isReview(job) && Number.isInteger(pr))
     await sh(repo, "git", "fetch", "-q", "--depth", "50", "origin", `pull/${pr}/head:pr`);
   await sh(repo, "git", "lfs", "pull");
   await sh(repo, "git", "remote", "set-url", "origin", cloneUrl(name));
@@ -85,8 +87,8 @@ export async function runDevJob(
   if (r.kind === "rate_limited") return session.finish({ status: "paused", resumeAt: r.resetAt, costUsd: r.costUsd });
   if (r.kind !== "ok") return session.finish({ status: "failed", costUsd: r.costUsd, error: r.message ?? r.kind });
 
-  // a review only comments; whatever it checked out stays here
-  if (job.kind !== "update_review") {
+  // a review only reports; whatever it checked out stays here
+  if (!isReview(job)) {
     const [head, main] = (await sh(repo, "git", "rev-parse", "HEAD", "origin/main")).trim().split("\n");
     if (head !== main) {
       const bundle = join(opts.workDir, "out.bundle");

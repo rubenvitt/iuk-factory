@@ -166,7 +166,11 @@ const PROTECTED_CONTENT = /retention|aufbewahr|l(ö|oe)schfrist|SUITE_HOST_|clam
 const FOOTER = (jobId: string) => `Erstellt von der IUK-Factory (Job ${jobId}).`;
 
 /** Squashes the job's bundle, checks it against the protected paths, pushes it as `factory/<jobId>` and opens a PR. */
-export async function publishBundle(job: JobRow): Promise<{ prUrl: string } | { rejected: string[] }> {
+type OpenedPr = { prUrl: string; number: number; headSha: string };
+type GhPr = { html_url: string; number: number; head: { sha: string } };
+const opened = (pr: GhPr): OpenedPr => ({ prUrl: pr.html_url, number: pr.number, headSha: pr.head.sha });
+
+export async function publishBundle(job: JobRow): Promise<OpenedPr | { rejected: string[] }> {
   const repo = jobRepo(job);
   const branch = `factory/${job.id}`;
   if (!/^factory\/[A-Za-z0-9_-]+$/.test(branch)) throw new Error(`Ungültiger Branchname: ${branch}`);
@@ -187,18 +191,18 @@ export async function publishBundle(job: JobRow): Promise<{ prUrl: string } | { 
   if (secret) throw new Error(`Geheimnis im Ergebnis (${secret}), nichts veröffentlicht`);
 
   // idempotent for replays after a web restart: an existing branch or PR of this job is reused, never pushed over
-  const [existingPr] = await gh<{ html_url: string }[]>(`/repos/${repo}/pulls?state=all&head=${repo.split("/")[0]}:${branch}`);
-  if (existingPr) return { prUrl: existingPr.html_url };
+  const [existingPr] = await gh<GhPr[]>(`/repos/${repo}/pulls?state=all&head=${repo.split("/")[0]}:${branch}`);
+  if (existingPr) return opened(existingPr);
   const pushed = await git(dir, "ls-remote", remoteUrl(repo, await cloneTokenFor(repo)), `refs/heads/${branch}`);
   if (!pushed.trim()) {
     const pushToken = await installationToken({ repo, permissions: { contents: "write" } });
     await git(dir, "push", "-q", remoteUrl(repo, pushToken), `${commit}:refs/heads/${branch}`);
   }
-  const pr = await gh<{ html_url: string }>(`/repos/${repo}/pulls`, {
+  const pr = await gh<GhPr>(`/repos/${repo}/pulls`, {
     method: "POST",
     body: JSON.stringify({ title, body, head: branch, base: "main", draft: false }),
   });
-  return { prUrl: pr.html_url };
+  return opened(pr);
 }
 
 /** Finish hook for `feature` and `update_sweep`: turns the agent's bundle into a PR before the requests hook runs. */

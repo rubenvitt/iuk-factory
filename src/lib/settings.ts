@@ -4,6 +4,7 @@ import { getDb } from "./db";
 import { settings } from "./db/schema";
 import {
   DEFAULT_PROMPT_FEATURE,
+  DEFAULT_PROMPT_FEATURE_REVIEW,
   DEFAULT_PROMPT_OPS,
   DEFAULT_PROMPT_UPDATE_REVIEW,
   DEFAULT_PROMPT_UPDATE_SWEEP,
@@ -19,6 +20,24 @@ const PROTECTED_PATHS = [
   "Dockerfile",
   "clamd.files.conf",
   "apps/**",
+].join("\n");
+
+// Wish PRs touching these always go to a human, whatever the review agent says.
+const FEATURE_REVIEW_PATHS = [
+  "**/migrations/**",
+  "**/_db/schema*",
+  "**/package.json",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  "patches/**",
+  "scripts/**",
+  "next.config.ts",
+  "src/auth*",
+  "src/**/auth/**",
+  "src/core/**",
+  "src/middleware*",
+  "src/proxy*",
+  "src/app/.well-known/**",
 ].join("\n");
 
 // secret = stored AES-256-GCM encrypted; the default's type decides string vs number (numbers: integers in [min, max]).
@@ -40,6 +59,9 @@ export const SETTINGS = {
   suite_repo: { secret: false, default: "rubenvitt/iuk-suite" },
   server_repo: { secret: false, default: "rubenvitt/iuk-server" },
   automerge: { secret: false, default: "minor" },
+  feature_automerge: { secret: false, default: "on" },
+  feature_automerge_max_lines: { secret: false, default: 400, min: 0, max: 10000 },
+  feature_review_paths: { secret: false, default: FEATURE_REVIEW_PATHS },
   module_exclude: { secret: false, default: "alpha,beta,gamma,kioskdemo,mcp,portal" },
   quota_default: { secret: false, default: 2, min: 0, max: 100 },
   quota_global: { secret: false, default: 10, min: 0, max: 1000 },
@@ -58,6 +80,7 @@ export const SETTINGS = {
   prompt_ops: { secret: false, default: DEFAULT_PROMPT_OPS },
   prompt_feature: { secret: false, default: DEFAULT_PROMPT_FEATURE },
   prompt_update_review: { secret: false, default: DEFAULT_PROMPT_UPDATE_REVIEW },
+  prompt_feature_review: { secret: false, default: DEFAULT_PROMPT_FEATURE_REVIEW },
   prompt_update_sweep: { secret: false, default: DEFAULT_PROMPT_UPDATE_SWEEP },
 } as const;
 
@@ -105,6 +128,8 @@ function checkText(k: SettingKey, v: string): string {
     if (!/^[\w.-]+\/[\w.-]+$/.test(v)) throw new Error("Erwartet wird ein Repository im Format owner/name.");
   } else if (k === "automerge") {
     if (!["off", "patch", "minor"].includes(v)) throw new Error("Erlaubt sind off, patch und minor.");
+  } else if (k === "feature_automerge") {
+    if (!["off", "on"].includes(v)) throw new Error("Erlaubt sind off und on.");
   } else if (k.startsWith("prompt_")) {
     if (!v.trim()) throw new Error("Der Prompt darf nicht leer sein.");
   } else if (k === "ntfy_url" && !/^https?:\/\/\S+$/.test(v)) throw new Error("Erwartet wird eine Adresse mit http:// oder https://.");

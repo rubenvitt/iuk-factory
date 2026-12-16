@@ -1,0 +1,158 @@
+import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { getDb, openTestDb, setDbForTests } from "@/lib/db";
+import { jobs } from "@/lib/db/schema";
+import { enqueue, getJob } from "@/lib/jobs";
+import { setSetting } from "@/lib/settings";
+import { resetTokenCache } from "./app";
+import { enqueueFeatureReview, featureGate, mergeReadyFeatures, onFeatureReviewFinished, type GateInput } from "./feature-merge";
+
+const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+const APP = "factory-app[bot]";
+
+const pr = (over: Partial<GateInput["pr"]> = {}): GateInput["pr"] => ({
+  state: "open",
+  merged: false,
+  title: "Filter",
+  html_url: "https://github.com/o/suite/pull/7",
+  additions: 40,
+  deletions: 5,
+  changed_files: 2,
+  user: { login: APP },
+  head: { sha: "abc", ref: "factory/j1" },
+  ...over,
+});
+
+const gate = (over: Partial<GateInput> = {}) =>
+  featureGate({
+    verdict: "merge",
+    mode: "on",
+    maxLines: 400,
+    reviewGlobs: ["**/migrations/**", "src/core/**", "**/package.json"],
+    appLogin: APP,
+    headSha: "abc",
+    pr: pr(),
+    files: ["src/app/m/fahrzeuge/Liste.tsx", "src/app/m/fahrzeuge/Liste.test.tsx"],
+    ...over,
+  });
+
+describe("featureGate", () => {
+  it("lets a small reviewed factory PR through", () => expect(gate()).toBeNull());
+  it.each<[string, Partial<GateInput>, RegExp]>([
+    ["setting off", { mode: "off" }, /ist aus/],
+    ["verdict hold", { verdict: "hold" }, /Durchsicht/],
+    ["verdict adjust", { verdict: "adjust" }, /Durchsicht/],
+    ["closed", { pr: pr({ state: "closed" }) }, /nicht mehr offen/],
+    ["foreign author", { pr: pr({ user: { login: "someone" } }) }, /nicht von der Factory/],
+    ["foreign branch", { pr: pr({ head: { sha: "abc", ref: "feature/x" } }) }, /nicht von der Factory/],
+    ["new commits", { headSha: "old" }, /neue Commits/],
+    ["too big", { pr: pr({ additions: 390, deletions: 20 }) }, /410 Zeilen/],
+    ["file list incomplete", { pr: pr({ changed_files: 3 }) }, /Dateien/],
+    ["migration", { files: ["src/app/m/fahrzeuge/_db/migrations/0009_x.sql", "a.ts"] }, /migrations/],
+    ["nested package.json", { files: ["apps/x/package.json", "a.ts"] }, /package\.json/],
+    ["case-insensitive", { files: ["SRC/Core/registry.ts", "a.ts"] }, /registry/],
+  ])("holds: %s", (_, over, why) => expect(gate(over)).toMatch(why));
+});
+
+describe("Wunsch-PR-Ablauf", () => {
+  let fetchMock: Mock<(url: string, init?: RequestInit) => Promise<Response>>;
+  let ghPr: GateInput["pr"];
+  let checks: { name: string; status: string; conclusion: string | null }[];
+  let merged: string[];
+  let pushes: string[];
+
+  beforeEach(() => {
+    process.env.FACTORY_SECRET_KEY = randomBytes(32).toString("base64");
+    setDbForTests(openTestDb());
+    resetTokenCache();
+    setSetting("github_app_id", "1");
+    setSetting("github_app_slug", "factory-app");
+    setSetting("github_app_private_key", pem);
+    setSetting("github_installation_id", "9");
+    setSetting("suite_repo", "o/suite");
+    setSetting("ntfy_url", "https://ntfy.example/t");
+    ghPr = pr();
+    checks = [{ name: "test", status: "completed", conclusion: "success" }];
+    merged = [];
+    pushes = [];
+    fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/access_tokens"))
+        return Response.json({ token: "ghs_x", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
+      if (url.startsWith("https://ntfy.example/")) {
+        pushes.push(String(init?.body));
+        return new Response(null, { status: 200 });
+      }
+      if (url.endsWith("/pulls/7")) return Response.json(ghPr);
+      if (url.includes("/pulls/7/files")) return Response.json([{ filename: "src/a.tsx" }, { filename: "src/a.test.tsx" }]);
+      if (url.includes("/commits/abc/check-runs")) return Response.json({ check_runs: checks });
+      if (url.endsWith("/pulls/7/merge") && init?.method === "PUT") {
+        merged.push(JSON.parse(String(init.body)).sha);
+        return Response.json({ merged: true });
+      }
+      return new Response("unerwartet", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    setDbForTests(undefined);
+  });
+
+  function featureJob() {
+    const job = enqueue("feature", {}, { requestId: "r1" });
+    const result = JSON.stringify({ prUrl: ghPr.html_url, number: 7, headSha: "abc", details: { prTitle: "Filter" } });
+    return { ...job, status: "done" as const, outcome: "pr_opened", result };
+  }
+
+  async function reviewed(verdict: string) {
+    await enqueueFeatureReview(featureJob());
+    const review = getDb().select().from(jobs).all().find((j) => j.kind === "feature_review")!;
+    const done = { ...review, status: "done" as const, outcome: "review", summary: "ok", result: JSON.stringify({ details: { verdict } }), finishedAt: Date.now() };
+    await onFeatureReviewFinished(done);
+    getDb().update(jobs).set({ status: "done", outcome: done.outcome, summary: done.summary, result: done.result, finishedAt: done.finishedAt }).run();
+    return getJob(review.id)!;
+  }
+
+  it("queues exactly one review per wish", async () => {
+    await enqueueFeatureReview(featureJob());
+    await enqueueFeatureReview(featureJob());
+    const reviews = getDb().select().from(jobs).all().filter((j) => j.kind === "feature_review");
+    expect(reviews).toHaveLength(1);
+    expect(JSON.parse(reviews[0].payload)).toMatchObject({ repo: "o/suite", number: 7, headSha: "abc" });
+  });
+
+  it("merges after green CI, at the reviewed head", async () => {
+    const job = await reviewed("merge");
+    expect(JSON.parse(job.result!).merge).toBe("pending");
+    expect(pushes).toEqual([]);
+    await mergeReadyFeatures();
+    expect(merged).toEqual(["abc"]);
+    expect(JSON.parse(getJob(job.id)!.result!).merge).toBe("merged");
+  });
+
+  it("waits while CI runs", async () => {
+    checks = [{ name: "test", status: "in_progress", conclusion: null }];
+    await reviewed("merge");
+    await mergeReadyFeatures();
+    expect(merged).toEqual([]);
+  });
+
+  it("asks the admin on red CI", async () => {
+    checks = [{ name: "test", status: "completed", conclusion: "failure" }];
+    const job = await reviewed("merge");
+    await mergeReadyFeatures();
+    expect(merged).toEqual([]);
+    expect(JSON.parse(getJob(job.id)!.result!).merge).toBe("held");
+    expect(pushes[0]).toMatch(/CI ist rot \(test\)/);
+  });
+
+  it("asks the admin when the reviewer holds", async () => {
+    const job = await reviewed("hold");
+    expect(JSON.parse(job.result!).merge).toBe("held");
+    expect(pushes[0]).toMatch(/Durchsicht/);
+    await mergeReadyFeatures();
+    expect(merged).toEqual([]);
+  });
+});
