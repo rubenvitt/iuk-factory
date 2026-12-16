@@ -47,7 +47,7 @@ type Pr = {
  */
 async function disarm(repo: string, number: number): Promise<string> {
   const pr = await gh<Pr>(`/repos/${repo}/pulls/${number}`);
-  if (pr.state !== "open" || !pr.auto_merge?.enabled_by?.login?.endsWith("[bot]")) return "";
+  if (pr.state !== "open" || pr.auto_merge?.enabled_by?.login !== `${getSetting("github_app_slug")}[bot]`) return "";
   await ghGraphql(repo, `mutation($id: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $id }) { clientMutationId } }`, {
     id: pr.node_id,
   });

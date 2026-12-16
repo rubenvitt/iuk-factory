@@ -50,7 +50,7 @@ export function cancelRequest(requestId: string): void {
     const job = tx
       .update(jobs)
       .set({ status: "cancelled", finishedAt: Date.now() })
-      .where(and(eq(jobs.requestId, requestId), eq(jobs.status, "queued")))
+      .where(and(eq(jobs.requestId, requestId), eq(jobs.kind, "feature"), eq(jobs.status, "queued")))
       .returning({ id: jobs.id })
       .get();
     if (!job) throw new Error("Der Wunsch wartet nicht mehr und kann nicht abgebrochen werden.");

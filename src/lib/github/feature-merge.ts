@@ -27,7 +27,9 @@ const MAX_FILES = 100;
 const MERGE_GIVE_UP_MS = 6 * 3_600_000;
 const OK_CONCLUSIONS = ["success", "neutral", "skipped"];
 // New server surface or reach outside the app: never without a human, whatever the paths and the verdict say.
-const RISKY_CODE = /["']use server["']|process\.env|child_process|node:(fs|net|http|https|child_process|vm)\b|\bfetch\(|\beval\(|new Function\(|dangerouslySetInnerHTML|\bsql`|\.run\(|\.exec\(/;
+// shortcut: a token denylist, not a parse; the review agent and the path rules are the other layers.
+const RISKY_CODE =
+  /["']use server["']|process\.env|globalThis|child_process|worker_threads|["'](node:)?(fs|os|net|http|https|vm|dns|tls)["']|\brequire\(|\bimport\(|\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|\beval\(|new Function\(|dangerouslySetInnerHTML|\bsql`|\.run\(|\.exec\(|\.prepare\(/;
 
 const payloadOf = (job: JobRow) => JSON.parse(job.payload) as Payload;
 const resultOf = (job: JobRow) => JSON.parse(job.result ?? "{}") as Result;
@@ -57,8 +59,10 @@ export type GateInput = {
   headSha: string;
   pr: Pr;
   /** GitHub's file list; `patch` is missing for binaries and very large diffs. */
-  files: { filename: string; patch?: string }[];
+  files: PrFile[];
 };
+
+type PrFile = { filename: string; previous_filename?: string; patch?: string };
 
 /** Hard gates on top of the review agent's verdict; returns why a human must look, or null to merge. */
 export function featureGate(g: GateInput): string | null {
@@ -70,11 +74,16 @@ export function featureGate(g: GateInput): string | null {
   const lines = g.pr.additions + g.pr.deletions;
   if (lines > g.maxLines) return `Zu groß für Auto-Merge (${lines} Zeilen, erlaubt ${g.maxLines}).`;
   if (g.pr.changed_files > MAX_FILES || g.files.length !== g.pr.changed_files) return "Zu viele Dateien für Auto-Merge.";
-  const hit = violations(g.files.map((f) => f.filename), g.reviewGlobs);
+  // a rename out of a reviewed area counts like a change there
+  const hit = violations(g.files.flatMap((f) => [f.filename, f.previous_filename ?? []].flat()), g.reviewGlobs);
   if (hit.length) return `Betrifft Bereiche, die du selbst prüfst: ${hit.slice(0, 5).join(", ")}${hit.length > 5 ? " …" : ""}`;
   const noDiff = g.files.find((f) => f.patch === undefined);
   if (noDiff) return `Diff nicht lesbar (${noDiff.filename}).`;
-  const risky = g.files.find((f) => f.patch!.split("\n").some((l) => l.startsWith("+") && RISKY_CODE.test(l)));
+  const risky = g.files.find((f) => {
+    const added = f.patch!.split("\n").filter((l) => l.startsWith("+")).map((l) => l.slice(1));
+    // joined too, so `process\n  .env` split over lines is caught
+    return added.some((l) => RISKY_CODE.test(l)) || RISKY_CODE.test(added.map((l) => l.trim()).join(""));
+  });
   if (risky) return `Neuer Server- oder Systemzugriff in ${risky.filename}.`;
   return null;
 }
@@ -84,6 +93,22 @@ async function notify(p: Payload, why: string): Promise<void> {
   await sendNtfy({ title: `Wunsch-PR #${p.number} prüfen`, body: `${p.title ?? "Wunsch-PR"}\n${why}`, click: p.url }).catch((e) =>
     console.error(`ntfy für Wunsch-PR #${p.number} fehlgeschlagen`, e),
   );
+}
+
+/** The gates against GitHub's current PR and the current settings; throws on GitHub errors. */
+async function gateNow(p: Payload, verdict: unknown): Promise<string | null> {
+  const pr = await gh<Pr>(`/repos/${p.repo}/pulls/${p.number}`);
+  const files = await gh<PrFile[]>(`/repos/${p.repo}/pulls/${p.number}/files?per_page=${MAX_FILES}`);
+  return featureGate({
+    verdict,
+    mode: getSetting("feature_automerge"),
+    maxLines: getSetting("feature_automerge_max_lines"),
+    reviewGlobs: globs(getSetting("feature_review_paths")),
+    appLogin: `${getSetting("github_app_slug")}[bot]`,
+    headSha: p.headSha,
+    pr,
+    files,
+  });
 }
 
 /** Finish hook for `feature_review`: either queues the merge (the scheduler waits for CI) or asks the admin. */
@@ -96,18 +121,7 @@ export async function onFeatureReviewFinished(job: JobRow): Promise<void> {
   if (job.status === "failed" || job.outcome !== "review") why = "Die automatische Prüfung ist fehlgeschlagen.";
   else {
     try {
-      const pr = await gh<Pr>(`/repos/${p.repo}/pulls/${p.number}`);
-      const files = await gh<{ filename: string; patch?: string }[]>(`/repos/${p.repo}/pulls/${p.number}/files?per_page=${MAX_FILES}`);
-      why = featureGate({
-        verdict: result.details?.verdict,
-        mode: getSetting("feature_automerge"),
-        maxLines: getSetting("feature_automerge_max_lines"),
-        reviewGlobs: globs(getSetting("feature_review_paths")),
-        appLogin: `${getSetting("github_app_slug")}[bot]`,
-        headSha: p.headSha,
-        pr,
-        files,
-      });
+      why = await gateNow(p, result.details?.verdict);
     } catch (e) {
       console.error(`Wunsch-Prüfung ${job.id}: GitHub-Fehler ${redact((e as Error).message)}`);
       why = "GitHub war nicht erreichbar.";
@@ -166,6 +180,13 @@ export async function mergeReadyFeatures(now = Date.now()): Promise<void> {
           settle(job, "held", "Kein Auto-Merge: CI meldet sich nicht.");
           await notify(p, "CI meldet sich nicht.");
         }
+        continue;
+      }
+      // settings or the PR may have changed while CI ran
+      const why = await gateNow(p, resultOf(job).details?.verdict);
+      if (why) {
+        settle(job, "held", `Kein Auto-Merge: ${why}`);
+        await notify(p, why);
         continue;
       }
       await gh(

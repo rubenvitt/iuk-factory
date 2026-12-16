@@ -60,6 +60,9 @@ describe("featureGate", () => {
     ["server action", { files: [f("a.ts", '+"use server";'), f("b.ts")] }, /Serverzugriff|Server- oder/],
     ["env", { files: [f("a.ts", "+const k = process.env.SECRET"), f("b.ts")] }, /Server- oder/],
     ["fetch", { files: [f("a.ts", "+await fetch(url)"), f("b.ts")] }, /Server- oder/],
+    ["rename out of a reviewed area", { files: [{ filename: "src/utils.ts", previous_filename: "src/core/x.ts", patch: "+y" }, f("b.ts")] }, /core/],
+    ["split over lines", { files: [f("a.ts", "+const k = process\n+  .env.X"), f("b.ts")] }, /Server- oder/],
+    ["dynamic import", { files: [f("a.ts", '+await import("fs")'), f("b.ts")] }, /Server- oder/],
     ["removed fetch is fine", { files: [f("a.ts", "-await fetch(url)"), f("b.ts")] }, /^$/],
   ])("holds: %s", (_, over, why) => expect(gate(over) ?? "").toMatch(why));
 });
@@ -140,6 +143,15 @@ describe("Wunsch-PR-Ablauf", () => {
     await mergeReadyFeatures();
     expect(merged).toEqual(["abc"]);
     expect(JSON.parse(getJob(job.id)!.result!).merge).toBe("merged");
+  });
+
+  it("holds when auto-merge was switched off while CI ran", async () => {
+    const job = await reviewed("merge");
+    setSetting("feature_automerge", "off");
+    await mergeReadyFeatures();
+    expect(merged).toEqual([]);
+    expect(JSON.parse(getJob(job.id)!.result!).merge).toBe("held");
+    expect(pushes[0]).toMatch(/ist aus/);
   });
 
   it("waits while CI runs", async () => {
