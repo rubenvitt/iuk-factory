@@ -67,7 +67,8 @@ type PrFile = { filename: string; previous_filename?: string; patch?: string; st
 
 const SERVER_FILE = /^\s*["']use server["']|["']server-only["']/m;
 const TEST_FILE = /(\.(test|spec)\.[cm]?[jt]sx?$|^e2e\/)/;
-const TEST_IMPORT = /from\s+["'][^"']*\.(test|spec)(\.[cm]?[jt]sx?)?["']/;
+// any quoted module specifier naming a test module: import/export ... from, side-effect import, import()
+const TEST_IMPORT = /["'][^"']*\.(test|spec)\b[^"']*["']/;
 const CODE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 
 /** Hard gates on top of the review agent's verdict; returns why a human must look, or null to merge. */
@@ -92,7 +93,7 @@ export function featureGate(g: GateInput): string | null {
     // tests may set up a DB; everything else stays off limits there too
     const re = TEST_FILE.test(f.filename) ? RISKY_TEST : RISKY_CODE;
     // app code must not pull in a test module (and with it, its exemption)
-    if (!TEST_FILE.test(f.filename) && added.some((l) => TEST_IMPORT.test(l))) return true;
+    if (!TEST_FILE.test(f.filename) && (added.some((l) => TEST_IMPORT.test(l)) || TEST_IMPORT.test(added.join(" ")))) return true;
     // joined too, so `process\n  .env` split over lines is caught
     return added.some((l) => re.test(l)) || re.test(added.map((l) => l.trim()).join(""));
   });
