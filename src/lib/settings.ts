@@ -38,6 +38,9 @@ const FEATURE_REVIEW_PATHS = [
   "src/middleware*",
   "src/proxy*",
   "src/app/.well-known/**",
+  "**/route.ts",
+  "**/*.sql",
+  "public/sw*",
 ].join("\n");
 
 // secret = stored AES-256-GCM encrypted; the default's type decides string vs number (numbers: integers in [min, max]).

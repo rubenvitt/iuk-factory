@@ -23,6 +23,8 @@ const pr = (over: Partial<GateInput["pr"]> = {}): GateInput["pr"] => ({
   ...over,
 });
 
+const f = (filename: string, patch = "+x") => ({ filename, patch });
+
 const gate = (over: Partial<GateInput> = {}) =>
   featureGate({
     verdict: "merge",
@@ -32,7 +34,10 @@ const gate = (over: Partial<GateInput> = {}) =>
     appLogin: APP,
     headSha: "abc",
     pr: pr(),
-    files: ["src/app/m/fahrzeuge/Liste.tsx", "src/app/m/fahrzeuge/Liste.test.tsx"],
+    files: [
+      { filename: "src/app/m/fahrzeuge/Liste.tsx", patch: "@@ -1 +1 @@\n-alt\n+<Table rowKey=\"id\" />" },
+      { filename: "src/app/m/fahrzeuge/Liste.test.tsx", patch: "@@ -0,0 +1 @@\n+it(\"zeigt\")" },
+    ],
     ...over,
   });
 
@@ -48,10 +53,15 @@ describe("featureGate", () => {
     ["new commits", { headSha: "old" }, /neue Commits/],
     ["too big", { pr: pr({ additions: 390, deletions: 20 }) }, /410 Zeilen/],
     ["file list incomplete", { pr: pr({ changed_files: 3 }) }, /Dateien/],
-    ["migration", { files: ["src/app/m/fahrzeuge/_db/migrations/0009_x.sql", "a.ts"] }, /migrations/],
-    ["nested package.json", { files: ["apps/x/package.json", "a.ts"] }, /package\.json/],
-    ["case-insensitive", { files: ["SRC/Core/registry.ts", "a.ts"] }, /registry/],
-  ])("holds: %s", (_, over, why) => expect(gate(over)).toMatch(why));
+    ["migration", { files: [f("src/app/m/fahrzeuge/_db/migrations/0009_x.sql"), f("a.ts")] }, /migrations/],
+    ["nested package.json", { files: [f("apps/x/package.json"), f("a.ts")] }, /package\.json/],
+    ["case-insensitive", { files: [f("SRC/Core/registry.ts"), f("a.ts")] }, /registry/],
+    ["no diff", { files: [{ filename: "logo.png" }, f("a.ts")] }, /nicht lesbar/],
+    ["server action", { files: [f("a.ts", '+"use server";'), f("b.ts")] }, /Serverzugriff|Server- oder/],
+    ["env", { files: [f("a.ts", "+const k = process.env.SECRET"), f("b.ts")] }, /Server- oder/],
+    ["fetch", { files: [f("a.ts", "+await fetch(url)"), f("b.ts")] }, /Server- oder/],
+    ["removed fetch is fine", { files: [f("a.ts", "-await fetch(url)"), f("b.ts")] }, /^$/],
+  ])("holds: %s", (_, over, why) => expect(gate(over) ?? "").toMatch(why));
 });
 
 describe("Wunsch-PR-Ablauf", () => {
@@ -83,7 +93,7 @@ describe("Wunsch-PR-Ablauf", () => {
         return new Response(null, { status: 200 });
       }
       if (url.endsWith("/pulls/7")) return Response.json(ghPr);
-      if (url.includes("/pulls/7/files")) return Response.json([{ filename: "src/a.tsx" }, { filename: "src/a.test.tsx" }]);
+      if (url.includes("/pulls/7/files")) return Response.json([f("src/a.tsx"), f("src/a.test.tsx")]);
       if (url.includes("/commits/abc/check-runs")) return Response.json({ check_runs: checks });
       if (url.endsWith("/pulls/7/merge") && init?.method === "PUT") {
         merged.push(JSON.parse(String(init.body)).sha);
