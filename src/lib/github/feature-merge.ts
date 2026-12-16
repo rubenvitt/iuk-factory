@@ -62,7 +62,10 @@ export type GateInput = {
   files: PrFile[];
 };
 
-type PrFile = { filename: string; previous_filename?: string; patch?: string };
+type PrFile = { filename: string; previous_filename?: string; patch?: string; status?: string; server?: boolean };
+
+const SERVER_FILE = /^\s*["']use server["']|["']server-only["']/m;
+const CODE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 
 /** Hard gates on top of the review agent's verdict; returns why a human must look, or null to merge. */
 export function featureGate(g: GateInput): string | null {
@@ -77,6 +80,8 @@ export function featureGate(g: GateInput): string | null {
   // a rename out of a reviewed area counts like a change there
   const hit = violations(g.files.flatMap((f) => [f.filename, f.previous_filename ?? []].flat()), g.reviewGlobs);
   if (hit.length) return `Betrifft Bereiche, die du selbst prüfst: ${hit.slice(0, 5).join(", ")}${hit.length > 5 ? " …" : ""}`;
+  const server = g.files.find((f) => f.server);
+  if (server) return `Ändert Server-Code (${server.filename}).`;
   const noDiff = g.files.find((f) => f.patch === undefined);
   if (noDiff) return `Diff nicht lesbar (${noDiff.filename}).`;
   const risky = g.files.find((f) => {
@@ -99,6 +104,16 @@ async function notify(p: Payload, why: string): Promise<void> {
 async function gateNow(p: Payload, verdict: unknown): Promise<string | null> {
   const pr = await gh<Pr>(`/repos/${p.repo}/pulls/${p.number}`);
   const files = await gh<PrFile[]>(`/repos/${p.repo}/pulls/${p.number}/files?per_page=${MAX_FILES}`);
+  // server actions live in files of any name; the whole file at the reviewed head tells, not the diff
+  for (const f of files) {
+    if (f.status === "removed" || !CODE_FILE.test(f.filename)) continue;
+    const { content } = await gh<{ content: string }>(
+      `/repos/${p.repo}/contents/${f.filename.split("/").map(encodeURIComponent).join("/")}?ref=${p.headSha}`,
+      {},
+      { contents: "read" },
+    );
+    f.server = SERVER_FILE.test(Buffer.from(content, "base64").toString("utf8"));
+  }
   return featureGate({
     verdict,
     mode: getSetting("feature_automerge"),

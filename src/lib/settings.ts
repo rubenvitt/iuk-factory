@@ -25,7 +25,10 @@ const PROTECTED_PATHS = [
 // Wish PRs touching these always go to a human, whatever the review agent says.
 const FEATURE_REVIEW_PATHS = [
   "**/migrations/**",
-  "**/_db/schema*",
+  "**/_db/**",
+  "**/actions.ts",
+  "**/actions/**",
+  "**/api/**",
   "**/package.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",

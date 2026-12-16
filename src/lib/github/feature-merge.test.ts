@@ -63,6 +63,7 @@ describe("featureGate", () => {
     ["rename out of a reviewed area", { files: [{ filename: "src/utils.ts", previous_filename: "src/core/x.ts", patch: "+y" }, f("b.ts")] }, /core/],
     ["split over lines", { files: [f("a.ts", "+const k = process\n+  .env.X"), f("b.ts")] }, /Server- oder/],
     ["dynamic import", { files: [f("a.ts", '+await import("fs")'), f("b.ts")] }, /Server- oder/],
+    ["server action file", { files: [{ ...f("src/app/m/x/eingabe.ts"), server: true }, f("b.ts")] }, /Server-Code/],
     ["removed fetch is fine", { files: [f("a.ts", "-await fetch(url)"), f("b.ts")] }, /^$/],
   ])("holds: %s", (_, over, why) => expect(gate(over) ?? "").toMatch(why));
 });
@@ -73,6 +74,7 @@ describe("Wunsch-PR-Ablauf", () => {
   let checks: { name: string; status: string; conclusion: string | null }[];
   let merged: string[];
   let pushes: string[];
+  let serverFile: boolean;
 
   beforeEach(() => {
     process.env.FACTORY_SECRET_KEY = randomBytes(32).toString("base64");
@@ -88,6 +90,7 @@ describe("Wunsch-PR-Ablauf", () => {
     checks = [{ name: "test", status: "completed", conclusion: "success" }];
     merged = [];
     pushes = [];
+    serverFile = false;
     fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.endsWith("/access_tokens"))
         return Response.json({ token: "ghs_x", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
@@ -97,6 +100,8 @@ describe("Wunsch-PR-Ablauf", () => {
       }
       if (url.endsWith("/pulls/7")) return Response.json(ghPr);
       if (url.includes("/pulls/7/files")) return Response.json([f("src/a.tsx"), f("src/a.test.tsx")]);
+      if (url.includes("/contents/src/a.tsx?ref=abc")) return Response.json({ content: Buffer.from(serverFile ? '"use server";\n' : '"use client";\n').toString("base64") });
+      if (url.includes("/contents/src/a.test.tsx?ref=abc")) return Response.json({ content: Buffer.from("it()").toString("base64") });
       if (url.includes("/commits/abc/check-runs")) return Response.json({ check_runs: checks });
       if (url.endsWith("/pulls/7/merge") && init?.method === "PUT") {
         merged.push(JSON.parse(String(init.body)).sha);
@@ -152,6 +157,13 @@ describe("Wunsch-PR-Ablauf", () => {
     expect(merged).toEqual([]);
     expect(JSON.parse(getJob(job.id)!.result!).merge).toBe("held");
     expect(pushes[0]).toMatch(/ist aus/);
+  });
+
+  it("holds a change to an existing server-action file", async () => {
+    serverFile = true;
+    const job = await reviewed("merge");
+    expect(JSON.parse(job.result!).merge).toBe("held");
+    expect(pushes[0]).toMatch(/Server-Code \(src\/a\.tsx\)/);
   });
 
   it("waits while CI runs", async () => {
