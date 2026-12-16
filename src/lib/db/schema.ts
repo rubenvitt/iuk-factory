@@ -1,6 +1,6 @@
 import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-export const JOB_KINDS = ["ops", "feature", "update_review", "update_sweep"] as const;
+export const JOB_KINDS = ["ops", "feature", "update_review", "update_sweep", "feature_review"] as const;
 export const JOB_STATUSES = ["queued", "running", "paused", "done", "failed", "cancelled"] as const;
 
 export const users = sqliteTable("users", {

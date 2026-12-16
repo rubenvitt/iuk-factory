@@ -1,5 +1,6 @@
 import { retryFailedEscalations } from "./alerts";
 import { gh, isInstalled } from "./github/app";
+import { mergeReadyFeatures } from "./github/feature-merge";
 import { enqueue, failUnclaimedOps, reapStale, replayUnfinalized } from "./jobs";
 import { sendNtfy } from "./ntfy";
 import { getSetting, setSetting } from "./settings";
@@ -95,6 +96,7 @@ async function runSteps(now: number): Promise<void> {
   ];
   if (isInstalled()) {
     steps.push(["sweep", () => sweepIfDue(now)]);
+    steps.push(["featureMerge", () => mergeReadyFeatures(now)]);
     if (now - lastPoll >= POLL_MS) {
       lastPoll = now;
       steps.push(["dependabot", pollDependabot]);

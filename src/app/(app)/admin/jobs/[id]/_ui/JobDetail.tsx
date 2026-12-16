@@ -23,12 +23,12 @@ type Props = {
     prUrl: string | null;
   };
   incident: { id: string; title: string } | null;
-  requestTitle: string | null;
+  request: { title: string; description: string } | null;
 };
 
 const pre = { whiteSpace: "pre-wrap", wordBreak: "break-word", margin: 0, maxHeight: 400, overflow: "auto" } as const;
 
-export function JobDetail({ job, incident, requestTitle }: Props) {
+export function JobDetail({ job, incident, request }: Props) {
   return (
     <>
       <Descriptions
@@ -47,9 +47,13 @@ export function JobDetail({ job, incident, requestTitle }: Props) {
           { key: "cost", label: "Kosten (Schätzung)", children: job.costUsd == null ? "–" : `${job.costUsd.toFixed(4)} USD` },
           ...(job.prUrl ? [{ key: "pr", label: "PR", children: <a href={job.prUrl} target="_blank" rel="noreferrer">{job.prUrl}</a> }] : []),
           ...(incident ? [{ key: "incident", label: "Vorfall", children: <Link href={`/admin/vorfaelle/${incident.id}`}>{incident.title}</Link> }] : []),
-          ...(requestTitle ? [{ key: "request", label: "Wunsch", children: requestTitle }] : []),
         ]}
       />
+      {request && (
+        <Card title={`Wunsch: ${request.title}`} size="small" style={{ marginTop: 16 }}>
+          <pre style={pre}>{request.description}</pre>
+        </Card>
+      )}
       <Card title="Bericht" size="small" style={{ marginTop: 16 }}>
         <pre style={pre}>{job.summary ?? "Noch kein Bericht."}</pre>
       </Card>

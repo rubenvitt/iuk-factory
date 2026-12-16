@@ -53,11 +53,11 @@ beforeEach(() => {
       return Response.json({ token: "ghs_secret", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
     if (url === "https://api.github.com/repos/o/suite/pulls" && init?.method === "POST") {
       openPrs.push(JSON.parse(String(init.body)).head);
-      return Response.json({ html_url: "https://github.com/o/suite/pull/7", number: 7 }, { status: 201 });
+      return Response.json({ html_url: "https://github.com/o/suite/pull/7", number: 7, head: { sha: "abc" } }, { status: 201 });
     }
     if (url.startsWith("https://api.github.com/repos/o/suite/pulls?")) {
       const head = new URL(url).searchParams.get("head");
-      return Response.json(openPrs.filter((h) => head === null || `o:${h}` === head).map(() => ({ html_url: "https://github.com/o/suite/pull/7" })));
+      return Response.json(openPrs.filter((h) => head === null || `o:${h}` === head).map(() => ({ html_url: "https://github.com/o/suite/pull/7", number: 7, head: { sha: "abc" } })));
     }
     return new Response("unerwartet", { status: 500 });
   });
@@ -175,7 +175,7 @@ describe("publishBundle", () => {
     git(work, "checkout", "-q", "refs/heads/main");
     commit("neu auf main", (d) => writeFileSync(join(d, "README.md"), "neu\n"));
     git(work, "push", "-q", remote, "main");
-    expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7" });
+    expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7", number: 7, headSha: "abc" });
     const tip = `refs/heads/factory/${job.id}`;
     expect(git(remote, "rev-parse", `${tip}^`)).toBe(oldMain);
     expect(git(remote, "diff", "--name-only", `${tip}^`, tip)).toBe("feature.ts");
@@ -185,7 +185,7 @@ describe("publishBundle", () => {
     getDb().update(users).set({ name: "Li Xu", email: "lx@example.org" }).run();
     const job = runningFeatureJob({ prTitle: "Filter für Li Xu", prBody: "Danke, LI XU (lx@example.org, kurz lx). Linux bleibt." });
     makeBundle(job.id, (d) => writeFileSync(join(d, "feature.ts"), "export {};\n"));
-    expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7" });
+    expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7", number: 7, headSha: "abc" });
     const [, init] = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith("/pulls") && i?.method === "POST")!;
     const pr = JSON.parse(String(init?.body));
     expect(pr.title).toBe("Filter für [entfernt]");
@@ -233,7 +233,7 @@ describe("publishBundle", () => {
     commit("Erika Mustermann wollte das", (d) => writeFileSync(join(d, "feature.ts"), "export {};\n"));
     commit("zweiter Schritt", (d) => writeFileSync(join(d, "feature.ts"), "export const x = 1;\n"));
     writeJobBundle(job.id);
-    expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7" });
+    expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7", number: 7, headSha: "abc" });
 
     const branch = `factory/${job.id}`;
     expect(remoteBranches()).toBe(`refs/heads/${branch}`);
@@ -384,7 +384,7 @@ describe("finish hooks", () => {
     git(work, "push", "-q", remote, "main");
     const job = runningFeatureJob({ prTitle: "T", prBody: "B" });
     makeBundle(job.id, (d) => writeFileSync(join(d, "TOKENS.md"), "Präfixe: ghs_ und ghp_\nweitere Zeile\n"));
-    expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7" });
+    expect(await publishBundle(job)).toEqual({ prUrl: "https://github.com/o/suite/pull/7", number: 7, headSha: "abc" });
   });
 });
 

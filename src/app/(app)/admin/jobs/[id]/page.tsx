@@ -16,7 +16,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   if (!job) notFound();
   const db = getDb();
   const incident = job.incidentId ? db.select({ id: incidents.id, title: incidents.title }).from(incidents).where(eq(incidents.id, job.incidentId)).get() : undefined;
-  const request = job.requestId ? db.select({ title: requests.title }).from(requests).where(eq(requests.id, job.requestId)).get() : undefined;
+  const request = job.requestId ? db.select({ title: requests.title, description: requests.description }).from(requests).where(eq(requests.id, job.requestId)).get() : undefined;
   let result: { prUrl?: unknown } & Record<string, unknown> = {};
   try {
     result = JSON.parse(job.result ?? "{}");
@@ -49,7 +49,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           prUrl: typeof result.prUrl === "string" ? result.prUrl : null,
         }}
         incident={incident ?? null}
-        requestTitle={request?.title ?? null}
+        request={request ?? null}
       />
       <h2 className="section-title">Transkript</h2>
       <Transkript jobId={job.id} />
