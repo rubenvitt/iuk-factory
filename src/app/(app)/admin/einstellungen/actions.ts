@@ -112,6 +112,8 @@ const GROUPS: { title: string; items: Def[] }[] = [
       { key: "reviewed_prs", label: "Geprüfte Dependabot-PRs", field: "textarea" },
       { key: "github_manifest_state", label: "state App-Anlage", field: "text", hidden: true },
       { key: "github_install_state", label: "state Installation", field: "text", hidden: true },
+      { key: "vapid_public_key", label: "Web Push: öffentlicher Schlüssel", field: "text", hidden: true },
+      { key: "vapid_private_key", label: "Web Push: privater Schlüssel", field: "secret", hidden: true },
     ],
   },
 ];

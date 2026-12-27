@@ -36,12 +36,12 @@ export function Benachrichtigungen({ url }: { url: string | null }) {
             <Button href={url.replace(/^https?:\/\//, "ntfy://")}>In ntfy öffnen</Button>
           </Space.Compact>
           <Button onClick={() => toggle(false)} loading={busy}>
-            Benachrichtigungen ausschalten
+            ntfy ausschalten
           </Button>
         </Space>
       ) : (
-        <Button type="primary" onClick={() => toggle(true)} loading={busy}>
-          Benachrichtigungen einschalten
+        <Button onClick={() => toggle(true)} loading={busy}>
+          ntfy-Thema einrichten
         </Button>
       )}
     </>
