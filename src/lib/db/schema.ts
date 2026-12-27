@@ -11,6 +11,8 @@ export const users = sqliteTable("users", {
   quotaOverride: integer("quota_override"),
   blocked: integer("blocked").notNull().default(0),
   lastSeenAt: integer("last_seen_at"),
+  // personal ntfy topic for request updates; the random topic name is the only secret (topics are world-readable)
+  ntfyTopic: text("ntfy_topic"),
 });
 
 export const settings = sqliteTable("settings", {
@@ -73,6 +75,19 @@ export const alerts = sqliteTable("alerts", {
   receivedAt: integer("received_at").notNull(),
 });
 
+export const REQUEST_STATUSES = [
+  "queued",
+  "building",
+  "question", // the agent asked, waiting for the requester's answer
+  "pr_open",
+  "merged",
+  "declined", // PR closed without merge
+  "unclear",
+  "failed",
+  "cancelled",
+  "closed", // closed by the requester or after `request_close_days` without reaction
+] as const;
+
 export const requests = sqliteTable(
   "requests",
   {
@@ -81,14 +96,31 @@ export const requests = sqliteTable(
     title: text("title").notNull(),
     description: text("description").notNull(),
     module: text("module"),
-    status: text("status", { enum: ["queued", "building", "pr_open", "unclear", "failed", "cancelled"] }).notNull().default("queued"),
+    status: text("status", { enum: REQUEST_STATUSES }).notNull().default("queued"),
     reason: text("reason"),
     prUrl: text("pr_url"),
     refunded: integer("refunded").notNull().default(0),
     createdAt: integer("created_at").notNull(),
     weekKey: text("week_key").notNull(),
+    // last change the requester should react to (question asked, merged); auto-close counts from here
+    updatedAt: integer("updated_at"),
+    closedAt: integer("closed_at"),
   },
   (t) => [index("requests_user_week_idx").on(t.userId, t.weekKey)],
+);
+
+/** Questions of the agent and answers of the requester, oldest first; never public. */
+export const requestMessages = sqliteTable(
+  "request_messages",
+  {
+    id: text("id").primaryKey(),
+    requestId: text("request_id").notNull(),
+    author: text("author", { enum: ["agent", "user"] }).notNull(),
+    body: text("body").notNull(),
+    jobId: text("job_id"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("request_messages_request_idx").on(t.requestId, t.createdAt)],
 );
 
 export const actionsLog = sqliteTable("actions_log", {

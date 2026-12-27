@@ -68,7 +68,6 @@ describe("factory-report", () => {
     };
     const ok = await exec(bin("factory-report"), ["pr", "Filter nach Fälligkeit", "--body-file", file], env);
     const bad = await exec(bin("factory-report"), ["merged", "x"], env);
-    server.close();
     expect(ok.code).toBe(0);
     expect(seen).toEqual({
       url: "/api/worker/jobs/j1/report",
@@ -76,6 +75,10 @@ describe("factory-report", () => {
       body: { outcome: "pr", summary: "Filter nach Fälligkeit", details: { prTitle: "Filter nach Fälligkeit", prBody: "Neuer Filter.\n" } },
     });
     expect(bad.code).toBe(64);
+    const question = await exec(bin("factory-report"), ["question", "Welche Spalte?"], env);
+    server.close();
+    expect(question.code).toBe(0);
+    expect(seen.body).toEqual({ outcome: "question", summary: "Welche Spalte?" });
   });
 
   it("reads --body-file only for pr and review, and only below cwd or the temp dir", async () => {

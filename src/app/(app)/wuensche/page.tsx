@@ -7,6 +7,8 @@ import { globalLeft, quotaFor } from "@/lib/quota";
 import { Alert, Card } from "antd";
 import { EmptyState } from "@/app/_ui/EmptyState";
 import { PageHeader } from "@/app/_ui/PageHeader";
+import { topicUrl } from "@/lib/user-notify";
+import { Benachrichtigungen } from "./_ui/Benachrichtigungen";
 import { WunschFormular } from "./_ui/WunschFormular";
 import { WunschListe } from "./_ui/WunschListe";
 
@@ -39,6 +41,9 @@ export default async function WuenschePage() {
       {moduleError && <Alert type="error" title={moduleError} style={{ marginBottom: 16 }} />}
       <Card title="Neuer Wunsch">
         <WunschFormular modules={modules} disabled={q.left <= 0 || globalOut || modules.length === 0} />
+      </Card>
+      <Card title="Benachrichtigungen" style={{ marginTop: 16 }}>
+        <Benachrichtigungen url={user.ntfyTopic ? topicUrl(user.ntfyTopic) : null} />
       </Card>
       <h2 className="section-title">Eingereichte Wünsche</h2>
       {rows.length === 0 ? (

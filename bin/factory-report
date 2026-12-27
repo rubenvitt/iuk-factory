@@ -3,6 +3,7 @@
 // Der Worker setzt FACTORY_API_URL, FACTORY_JOB_TOKEN und FACTORY_JOB_ID für den Claude-Prozess. Das Job-Token
 // gilt nur für den Bericht dieses Jobs, solange er läuft.
 // pr:     details = {prTitle: --title oder Zusammenfassung, prBody: Inhalt von --body-file}
+// question: Rückfrage an die Person, die den Wunsch gestellt hat (die Zusammenfassung ist die Frage).
 // review: details = {verdict: --verdict, body: Inhalt von --body-file}; --verdict ist bei review Pflicht
 //         (merge = mergen, hold = nicht mergen, adjust = mit Anpassung mergen) und nur dort erlaubt.
 // --body-file nur bei pr und review und nur unterhalb des Arbeits- oder Temp-Verzeichnisses (Exit 77 sonst).
@@ -11,7 +12,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, relative } from "node:path";
 import { parseArgs } from "node:util";
 
-const OUTCOMES = ["resolved", "escalate", "no_action", "pr", "unclear", "infeasible", "review"];
+const OUTCOMES = ["resolved", "escalate", "no_action", "pr", "question", "unclear", "infeasible", "review"];
 const VERDICTS = ["merge", "hold", "adjust"];
 const USAGE = `Aufruf: factory-report <${OUTCOMES.join("|")}> "<Zusammenfassung>" [--body-file <datei>] [--title <titel>]
        factory-report review "<Empfehlung>" --verdict <${VERDICTS.join("|")}> [--body-file <datei>]`;

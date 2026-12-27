@@ -66,8 +66,14 @@ export const SETTINGS = {
   server_repo: { secret: false, default: "rubenvitt/iuk-server" },
   automerge: { secret: false, default: "minor" },
   feature_automerge: { secret: false, default: "on" },
-  feature_automerge_max_lines: { secret: false, default: 400, min: 0, max: 10000 },
+  feature_automerge_max_lines: { secret: false, default: 1500, min: 0, max: 10000 },
   feature_review_paths: { secret: false, default: FEATURE_REVIEW_PATHS },
+  // personal update pushes: topic = prefix + random; the token may publish to `<prefix>*` only
+  user_ntfy_server: { secret: false, default: "https://ntfy.iuk-ue.de" },
+  user_ntfy_token: secret,
+  user_ntfy_prefix: { secret: false, default: "iuk-factory-" },
+  request_max_questions: { secret: false, default: 3, min: 0, max: 10 },
+  request_close_days: { secret: false, default: 5, min: 1, max: 90 },
   module_exclude: { secret: false, default: "alpha,beta,gamma,kioskdemo,mcp,portal" },
   quota_default: { secret: false, default: 2, min: 0, max: 100 },
   quota_global: { secret: false, default: 10, min: 0, max: 1000 },
@@ -138,7 +144,9 @@ function checkText(k: SettingKey, v: string): string {
     if (!["off", "on"].includes(v)) throw new Error("Erlaubt sind off und on.");
   } else if (k.startsWith("prompt_")) {
     if (!v.trim()) throw new Error("Der Prompt darf nicht leer sein.");
-  } else if (k === "ntfy_url" && !/^https?:\/\/\S+$/.test(v)) throw new Error("Erwartet wird eine Adresse mit http:// oder https://.");
+  } else if ((k === "ntfy_url" || k === "user_ntfy_server") && !/^https?:\/\/\S+$/.test(v))
+    throw new Error("Erwartet wird eine Adresse mit http:// oder https://.");
+  else if (k === "user_ntfy_prefix" && !/^[\w-]{3,40}$/.test(v)) throw new Error("Erlaubt sind 3 bis 40 Buchstaben, Ziffern, - und _.");
   return v;
 }
 

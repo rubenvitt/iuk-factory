@@ -2,9 +2,9 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { basename, join, matchesGlob } from "node:path";
 import { promisify } from "node:util";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db";
-import { requests, users } from "@/lib/db/schema";
+import { requestMessages, requests, users } from "@/lib/db/schema";
 import type { JobRow } from "@/lib/jobs";
 import { getSetting } from "@/lib/settings";
 import { bundlePath, dataDir } from "@/lib/transcripts";
@@ -125,6 +125,9 @@ function scrubRequester(job: JobRow, text: string): string {
   const exact = (t: string, w: string) => t.replace(new RegExp(escape(w), "gi"), "[entfernt]");
   const word = (t: string, w: string) => t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escape(w)}(?![\\p{L}\\p{N}])`, "giu"), "[entfernt]");
   let out = req.description.length >= 3 ? exact(text, req.description) : text;
+  // the requester's answers are their words too
+  const answers = getDb().select({ body: requestMessages.body }).from(requestMessages).where(and(eq(requestMessages.requestId, req.id), eq(requestMessages.author, "user"))).all();
+  for (const a of answers) if (a.body.length >= 12) out = exact(out, a.body);
   // whole name and local part at any length ("Li Xu"), single name parts only from 3 letters on
   for (const w of [user.email, user.name.trim(), user.email.split("@")[0]]) if (w) out = word(out, w);
   for (const w of user.name.split(/\s+/)) if (w.length >= 3) out = word(out, w);
