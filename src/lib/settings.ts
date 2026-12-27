@@ -69,6 +69,9 @@ export const SETTINGS = {
   feature_automerge_max_lines: { secret: false, default: 1500, min: 0, max: 10000 },
   feature_review_paths: { secret: false, default: FEATURE_REVIEW_PATHS },
   // personal update pushes: topic = prefix + random; the token may publish to `<prefix>*` only
+  // Web Push (VAPID): generated on first use; the public key goes to browsers, the private one never leaves
+  vapid_public_key: text,
+  vapid_private_key: secret,
   user_ntfy_server: { secret: false, default: "https://ntfy.iuk-ue.de" },
   user_ntfy_token: secret,
   user_ntfy_prefix: { secret: false, default: "iuk-factory-" },

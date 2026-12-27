@@ -261,6 +261,12 @@ summary:focus-visible {
   color: var(--fg-2);
 }
 
+.sub-title {
+  margin: 20px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .muted {
   color: var(--fg-2);
 }

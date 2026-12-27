@@ -8,7 +8,9 @@ import { Alert, Card } from "antd";
 import { EmptyState } from "@/app/_ui/EmptyState";
 import { PageHeader } from "@/app/_ui/PageHeader";
 import { topicUrl } from "@/lib/user-notify";
+import { vapidKeys } from "@/lib/webpush";
 import { Benachrichtigungen } from "./_ui/Benachrichtigungen";
+import { BrowserPush } from "./_ui/BrowserPush";
 import { WunschFormular } from "./_ui/WunschFormular";
 import { WunschListe } from "./_ui/WunschListe";
 
@@ -43,6 +45,8 @@ export default async function WuenschePage() {
         <WunschFormular modules={modules} disabled={q.left <= 0 || globalOut || modules.length === 0} />
       </Card>
       <Card title="Benachrichtigungen" style={{ marginTop: 16 }}>
+        <BrowserPush publicKey={vapidKeys().publicKey} />
+        <h3 className="sub-title">ntfy-App</h3>
         <Benachrichtigungen url={user.ntfyTopic ? topicUrl(user.ntfyTopic) : null} />
       </Card>
       <h2 className="section-title">Eingereichte Wünsche</h2>

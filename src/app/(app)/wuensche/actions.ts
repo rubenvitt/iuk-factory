@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/auth";
 import { answerRequest, closeRequest, submitRequest } from "@/lib/requests";
 import { disableUserNtfy, enableUserNtfy } from "@/lib/user-notify";
+import { deletePushSubscription, savePushSubscription, type PushSubscriptionInput } from "@/lib/webpush";
 
 export type SubmitResult = { ok: true } | { ok: false; error: string };
 
@@ -32,4 +33,12 @@ export async function closeWish(requestId: string): Promise<SubmitResult> {
 
 export async function setNotifications(on: boolean): Promise<SubmitResult> {
   return asUser((id) => (on ? enableUserNtfy(id) : disableUserNtfy(id)));
+}
+
+export async function saveBrowserPush(sub: PushSubscriptionInput): Promise<SubmitResult> {
+  return asUser((id) => savePushSubscription(id, sub));
+}
+
+export async function removeBrowserPush(endpoint: string): Promise<SubmitResult> {
+  return asUser((id) => deletePushSubscription(id, String(endpoint)));
 }
