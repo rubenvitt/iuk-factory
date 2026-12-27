@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
 import { enqueue, type JobRow } from "@/lib/jobs";
 import { sendNtfy } from "@/lib/ntfy";
+import { markRequestMerged } from "@/lib/requests";
 import { getSetting } from "@/lib/settings";
 import { gh } from "./app";
 import { redact, violations } from "./publish";
@@ -177,6 +178,7 @@ export async function mergeReadyFeatures(now = Date.now()): Promise<void> {
       const pr = await gh<Pr>(`/repos/${p.repo}/pulls/${p.number}`);
       if (pr.merged) {
         settle(job, "merged", "Gemergt.");
+        if (job.requestId) await markRequestMerged(job.requestId, now);
         continue;
       }
       if (pr.state !== "open" || pr.head.sha !== p.headSha) {
@@ -218,6 +220,7 @@ export async function mergeReadyFeatures(now = Date.now()): Promise<void> {
         { contents: "write", pull_requests: "write" },
       );
       settle(job, "merged", "Gemergt.");
+      if (job.requestId) await markRequestMerged(job.requestId, now);
     } catch (e) {
       console.error(`Merge von Wunsch-PR #${p.number} fehlgeschlagen: ${redact((e as Error).message)}`);
       if (now - (job.finishedAt ?? now) > MERGE_GIVE_UP_MS) {

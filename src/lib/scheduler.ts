@@ -3,6 +3,7 @@ import { gh, isInstalled } from "./github/app";
 import { mergeReadyFeatures } from "./github/feature-merge";
 import { enqueue, failUnclaimedOps, reapStale, replayUnfinalized } from "./jobs";
 import { sendNtfy } from "./ntfy";
+import { autoCloseRequests, syncRequestPrs } from "./requests";
 import { getSetting, setSetting } from "./settings";
 import { weekKey } from "./time";
 
@@ -93,6 +94,7 @@ async function runSteps(now: number): Promise<void> {
     ["failUnclaimedOps", () => failUnclaimedOps(now)],
     ["retryFailedEscalations", () => retryFailedEscalations(now)],
     ["tokenExpiry", () => warnTokenExpiry(now)],
+    ["autoCloseRequests", () => autoCloseRequests(now)],
   ];
   if (isInstalled()) {
     steps.push(["sweep", () => sweepIfDue(now)]);
@@ -100,6 +102,7 @@ async function runSteps(now: number): Promise<void> {
     if (now - lastPoll >= POLL_MS) {
       lastPoll = now;
       steps.push(["dependabot", pollDependabot]);
+      steps.push(["requestPrs", () => syncRequestPrs(now)]);
     }
   }
   for (const [name, fn] of steps) {

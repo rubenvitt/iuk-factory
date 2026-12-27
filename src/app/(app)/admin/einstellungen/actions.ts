@@ -37,10 +37,13 @@ const GROUPS: { title: string; items: Def[] }[] = [
         editable: true,
         options: [
           { value: "off", label: "Aus, alle Wunsch-PRs an mich" },
-          { value: "on", label: "An, kleine Änderungen mergen" },
+          { value: "on", label: "An, geprüfte Änderungen bis zur Zeilengrenze mergen" },
         ],
       },
       { key: "feature_automerge_max_lines", label: "Wunsch-PRs: höchstens so viele geänderte Zeilen", field: "number", editable: true },
+      { key: "user_ntfy_server", label: "ntfy-Server für Nachrichten an Nutzer", field: "text", editable: true },
+      { key: "user_ntfy_token", label: "ntfy-Token (darf in die Themen mit dem Präfix schreiben)", field: "secret", editable: true },
+      { key: "user_ntfy_prefix", label: "Präfix der Nutzer-Themen", field: "text", editable: true },
       { key: "module_exclude", label: "Ausgeblendete Module (Kürzel, kommagetrennt)", field: "text", editable: true },
     ],
   },
@@ -49,6 +52,8 @@ const GROUPS: { title: string; items: Def[] }[] = [
     items: [
       { key: "quota_default", label: "Kontingent je Nutzer und Woche", field: "number", editable: true },
       { key: "quota_global", label: "Kontingent aller Nutzer je Woche", field: "number", editable: true },
+      { key: "request_max_questions", label: "Rückfragen je Wunsch höchstens", field: "number", editable: true },
+      { key: "request_close_days", label: "Wünsche ohne Reaktion schließen nach (Tagen)", field: "number", editable: true },
     ],
   },
   {

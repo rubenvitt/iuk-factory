@@ -261,6 +261,42 @@ summary:focus-visible {
   color: var(--fg-2);
 }
 
+.muted {
+  color: var(--fg-2);
+}
+
+.wish-talk {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wish-talk li {
+  max-width: min(640px, 92%);
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.wish-talk-user {
+  align-self: flex-end;
+}
+
+.wish-talk-who {
+  font-size: 12px;
+  color: var(--fg-2);
+}
+
+.wish-talk p {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .fade-in {
   animation: fade-in 400ms ease-out both;
 }

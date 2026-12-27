@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { getDb, openTestDb, setDbForTests } from "@/lib/db";
-import { jobs, requests, users } from "@/lib/db/schema";
+import { jobs, requestMessages, requests, users } from "@/lib/db/schema";
 import { claimNext, enqueue, finish, getJob, replayUnfinalized, type JobRow } from "@/lib/jobs";
 import { tick } from "@/lib/scheduler";
 import { setSetting } from "@/lib/settings";
@@ -191,6 +191,16 @@ describe("publishBundle", () => {
     expect(pr.title).toBe("Filter für [entfernt]");
     expect(pr.body).not.toMatch(/li xu|\blx\b|example\.org/i);
     expect(pr.body).toContain("Linux bleibt.");
+  });
+
+  it("keeps the requester's answers out of the PR text", async () => {
+    const answer = "Nur die Spalte mit der Fälligkeit, bitte.";
+    getDb().insert(requestMessages).values({ id: "m1", requestId: "r1", author: "user", body: answer, createdAt: 0 }).run();
+    const job = runningFeatureJob({ prTitle: "Filter", prBody: `Gewünscht war: ${answer}` });
+    makeBundle(job.id, (d) => writeFileSync(join(d, "feature.ts"), "export {};\n"));
+    await publishBundle(job);
+    const [, init] = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith("/pulls") && i?.method === "POST")!;
+    expect(JSON.parse(String(init?.body)).body).not.toContain(answer);
   });
 
   it("rejects changes under .claude by default", async () => {

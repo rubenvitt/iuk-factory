@@ -7,6 +7,7 @@ import type { JobRow } from "./jobs";
 import { roleOf } from "./jobs";
 import { moduleTitles } from "./modules";
 import { fillPrompt } from "./prompts";
+import { messagesOf, questionsLeft } from "./requests";
 import { getSetting } from "./settings";
 
 export type RenderedJob = {
@@ -70,7 +71,14 @@ async function featureVars(job: JobRow): Promise<Record<string, string>> {
   if (!req) return {};
   const key = req.module ?? "";
   const title = (await moduleTitles())[key];
-  return { request: unfence(`${req.title}\n\n${req.description}`, "wunsch"), module: title ? `${title} (${key})` : key };
+  // questions and answers belong to the wish: same fence, so custom prompts without a placeholder get them too
+  const talk = messagesOf(req.id).map((m) => `${m.author === "agent" ? "Rückfrage" : "Antwort"}: ${m.body}`);
+  const text = [req.title, req.description, ...(talk.length ? ["Rückfragen und Antworten (älteste zuerst):", ...talk] : [])].join("\n\n");
+  return {
+    request: unfence(text, "wunsch"),
+    module: title ? `${title} (${key})` : key,
+    questions_left: String(questionsLeft(req.id)),
+  };
 }
 
 function prVars(payload: Record<string, unknown>): Record<string, string> {
