@@ -81,6 +81,7 @@ describe("Wunsch-PR-Ablauf", () => {
   let checks: { name: string; status: string; conclusion: string | null }[];
   let merged: string[];
   let pushes: string[];
+  let handed: string[];
   let serverFile: boolean;
 
   beforeEach(() => {
@@ -97,6 +98,7 @@ describe("Wunsch-PR-Ablauf", () => {
     checks = [{ name: "test", status: "completed", conclusion: "success" }];
     merged = [];
     pushes = [];
+    handed = [];
     serverFile = false;
     fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.endsWith("/access_tokens"))
@@ -104,6 +106,10 @@ describe("Wunsch-PR-Ablauf", () => {
       if (url.startsWith("https://ntfy.example/")) {
         pushes.push(String(init?.body));
         return new Response(null, { status: 200 });
+      }
+      if (/\/7\/(assignees|requested_reviewers|comments)$/.test(url) && init?.method === "POST") {
+        handed.push(`${url.split("/").pop()} ${String(init.body)}`);
+        return Response.json({}, { status: 201 });
       }
       if (url.endsWith("/pulls/7")) return Response.json(ghPr);
       if (url.includes("/pulls/7/files")) return Response.json([f("src/a.tsx"), f("src/a.test.tsx")]);
@@ -195,5 +201,27 @@ describe("Wunsch-PR-Ablauf", () => {
     expect(pushes[0]).toMatch(/Durchsicht/);
     await mergeReadyFeatures();
     expect(merged).toEqual([]);
+  });
+
+  it("assigns a held PR to the repo owner and requests their review", async () => {
+    await reviewed("hold");
+    expect(handed).toEqual([
+      'assignees {"assignees":["o"]}',
+      'requested_reviewers {"reviewers":["o"]}',
+      expect.stringMatching(/^comments .*Kein Auto-Merge: Der Prüf-Agent empfiehlt eine Durchsicht/),
+    ]);
+  });
+
+  it("hands a held PR to the configured reviewer and still pushes when GitHub refuses", async () => {
+    setSetting("feature_reviewer", "admin-login");
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url.endsWith("/requested_reviewers") ? new Response("Review cannot be requested from pull request author.", { status: 422 }) : base(url, init),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await reviewed("hold");
+    expect(handed[0]).toBe('assignees {"assignees":["admin-login"]}');
+    expect(handed.some((h) => h.startsWith("requested_reviewers"))).toBe(false);
+    expect(pushes[0]).toMatch(/Durchsicht/);
   });
 });

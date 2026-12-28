@@ -68,6 +68,8 @@ export const SETTINGS = {
   feature_automerge: { secret: false, default: "on" },
   feature_automerge_max_lines: { secret: false, default: 1500, min: 0, max: 10000 },
   feature_review_paths: { secret: false, default: FEATURE_REVIEW_PATHS },
+  // GitHub login that gets held wish PRs assigned and a review request; empty = owner of the repo
+  feature_reviewer: text,
   // personal update pushes: topic = prefix + random; the token may publish to `<prefix>*` only
   // Web Push (VAPID): generated on first use; the public key goes to browsers, the private one never leaves
   vapid_public_key: text,

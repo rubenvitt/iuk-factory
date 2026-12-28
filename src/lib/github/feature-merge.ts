@@ -102,8 +102,32 @@ export function featureGate(g: GateInput): string | null {
   return null;
 }
 
-/** Push to the admin; a failed push is logged, the decision stays recorded on the job. */
+/** The person who decides on held PRs: the setting, else the repo owner (a user account in our setup). */
+function reviewerOf(repo: string): string {
+  return getSetting("feature_reviewer").trim() || repo.split("/")[0];
+}
+
+/**
+ * Hand the PR to the admin on GitHub: assignee plus review request, so GitHub's own notification tells them (no
+ * extra channel, no cost). Best effort: GitHub refuses a review request to the PR's author, and a failure is logged.
+ */
+async function handToReviewer(p: Payload, why: string): Promise<void> {
+  const login = reviewerOf(p.repo);
+  const calls: [string, string, unknown][] = [
+    ["Zuweisung", `/repos/${p.repo}/issues/${p.number}/assignees`, { assignees: [login] }],
+    ["Review-Anfrage", `/repos/${p.repo}/pulls/${p.number}/requested_reviewers`, { reviewers: [login] }],
+    ["Kommentar", `/repos/${p.repo}/issues/${p.number}/comments`, { body: `Kein Auto-Merge: ${why}` }],
+  ];
+  for (const [what, path, body] of calls) {
+    await gh(path, { method: "POST", body: JSON.stringify(body) }).catch((e) =>
+      console.error(`${what} für Wunsch-PR #${p.number} fehlgeschlagen: ${redact((e as Error).message)}`),
+    );
+  }
+}
+
+/** Tell the admin on GitHub and per ntfy; failures are logged, the decision stays recorded on the job. */
 async function notify(p: Payload, why: string): Promise<void> {
+  await handToReviewer(p, why);
   await sendNtfy({ title: `Wunsch-PR #${p.number} prüfen`, body: `${p.title ?? "Wunsch-PR"}\n${why}`, click: p.url }).catch((e) =>
     console.error(`ntfy für Wunsch-PR #${p.number} fehlgeschlagen`, e),
   );

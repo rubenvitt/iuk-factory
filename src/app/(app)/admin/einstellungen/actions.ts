@@ -79,6 +79,7 @@ const GROUPS: { title: string; items: Def[] }[] = [
     items: [
       { key: "protected_paths", label: "Ein Glob je Zeile", field: "textarea", editable: true },
       { key: "feature_review_paths", label: "Wunsch-PRs mit diesen Pfaden immer an mich (ein Glob je Zeile)", field: "textarea", editable: true },
+      { key: "feature_reviewer", label: "GitHub-Konto für Review-Anfragen (leer = Besitzer des Repos)", field: "text", editable: true },
     ],
   },
   {
