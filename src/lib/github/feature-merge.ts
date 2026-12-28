@@ -72,6 +72,68 @@ const TEST_FILE = /(\.(test|spec)\.[cm]?[jt]sx?$|^e2e\/)/;
 const TEST_IMPORT = /["'][^"']*\.(test|spec)\b[^"']*["']/;
 const CODE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs)$/;
 
+// Additive column changes may merge without a human (decision Ruben 2026-12-28): a new migration with nothing but
+// `ALTER TABLE … ADD …` and the rebuild of the table's audit update trigger in the fixed suite shape, plus drizzle's
+// meta files and a schema.ts that only gains lines. Any other statement, a dropped line or a new table holds.
+const MIGRATION_SQL = /(^|\/)_db\/migrations\/[^/]+\.sql$/i;
+const MIGRATION_META = /(^|\/)_db\/migrations\/meta\/[^/]+\.json$/i;
+const DB_SCHEMA = /(^|\/)_db\/schema\.ts$/i;
+const ID = String.raw`[a-z_][a-z0-9_]*`;
+const QID = String.raw`[\`"]?(${ID})[\`"]?`;
+const ADD_COLUMN = new RegExp(String.raw`^ALTER TABLE ${QID} ADD (COLUMN )?[\`"]?${ID}[\`"]?( [A-Za-z0-9_ '().,-]*)?$`, "i");
+const DROP_AUDIT = new RegExp(String.raw`^DROP TRIGGER (IF EXISTS )?audit_(${ID})_update$`, "i");
+const COL_CHANGED = String.raw`OLD\."${ID}" IS NOT NEW\."${ID}"`;
+const CREATE_AUDIT = new RegExp(
+  String.raw`^CREATE TRIGGER audit_(${ID})_update AFTER UPDATE ON "(${ID})" WHEN ${COL_CHANGED}( OR ${COL_CHANGED})* BEGIN ` +
+    String.raw`INSERT INTO audit_outbox \(id, occurred_at, module, action, object_type, object_ref, actor, result, origin, correlation_id\) ` +
+    String.raw`VALUES \(suite_audit_id\(\), suite_audit_now\(\), '${ID}', 'update', '(${ID})', suite_audit_reference\(NEW\.id\), suite_audit_actor\(\), 'success', 'database', suite_audit_correlation\(\)\) END$`,
+  "i",
+);
+
+const added = (patch: string) => patch.split("\n").filter((l) => l.startsWith("+")).map((l) => l.slice(1));
+const removed = (patch: string) => patch.split("\n").some((l) => l.startsWith("-"));
+
+/** True for a new migration that only adds columns (and rebuilds audit update triggers of those tables). */
+export function additiveMigration(f: PrFile): boolean {
+  if (!MIGRATION_SQL.test(f.filename) || f.status !== "added" || f.patch === undefined || removed(f.patch)) return false;
+  const sql = added(f.patch)
+    .filter((l) => !l.trim().startsWith("--"))
+    .join(" ")
+    .replace(/\s+/g, " ");
+  // the trigger body has its own `;` before END
+  const statements = sql.replace(/; END;/gi, " END;").split(";").map((t) => t.trim()).filter(Boolean);
+  const tables = new Set<string>();
+  const ok = statements.every((t) => {
+    const add = ADD_COLUMN.exec(t);
+    if (add) return tables.add(add[1].toLowerCase()), true;
+    return DROP_AUDIT.test(t) || CREATE_AUDIT.test(t);
+  });
+  if (!ok || !tables.size) return false;
+  // triggers only for tables that gained a column, and with matching names
+  return statements.every((t) => {
+    const drop = DROP_AUDIT.exec(t);
+    if (drop) return tables.has(drop[2].toLowerCase());
+    const create = CREATE_AUDIT.exec(t);
+    if (!create) return true;
+    const names = [create[1], create[2], create[4]].map((n) => n.toLowerCase());
+    return names.every((n) => n === names[0]) && tables.has(names[0]);
+  });
+}
+
+/** Review-path hits that an additive column change explains; everything else still goes to a human. */
+function additiveExempt(files: PrFile[]): Set<string> {
+  const migrations = files.filter((f) => MIGRATION_SQL.test(f.filename));
+  if (!migrations.length || !migrations.every(additiveMigration)) return new Set();
+  const ok = files.filter(
+    (f) =>
+      !f.previous_filename &&
+      (MIGRATION_SQL.test(f.filename) ||
+        MIGRATION_META.test(f.filename) ||
+        (DB_SCHEMA.test(f.filename) && f.patch !== undefined && !removed(f.patch) && !/Table\(/.test(added(f.patch).join("\n")))),
+  );
+  return new Set(ok.map((f) => f.filename));
+}
+
 /** Hard gates on top of the review agent's verdict; returns why a human must look, or null to merge. */
 export function featureGate(g: GateInput): string | null {
   if (g.mode !== "on") return "Auto-Merge für Wunsch-PRs ist aus.";
@@ -83,7 +145,8 @@ export function featureGate(g: GateInput): string | null {
   if (lines > g.maxLines) return `Zu groß für Auto-Merge (${lines} Zeilen, erlaubt ${g.maxLines}).`;
   if (g.pr.changed_files > MAX_FILES || g.files.length !== g.pr.changed_files) return "Zu viele Dateien für Auto-Merge.";
   // a rename out of a reviewed area counts like a change there
-  const hit = violations(g.files.flatMap((f) => [f.filename, f.previous_filename ?? []].flat()), g.reviewGlobs);
+  const exempt = additiveExempt(g.files);
+  const hit = violations(g.files.flatMap((f) => [f.filename, f.previous_filename ?? []].flat()), g.reviewGlobs).filter((h) => !exempt.has(h));
   if (hit.length) return `Betrifft Bereiche, die du selbst prüfst: ${hit.slice(0, 5).join(", ")}${hit.length > 5 ? " …" : ""}`;
   const server = g.files.find((f) => f.server);
   if (server) return `Ändert Server-Code (${server.filename}).`;
